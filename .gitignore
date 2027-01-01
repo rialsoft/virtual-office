@@ -1,7 +1,5 @@
 node_modules/
 dist/
-docs/
-!docs/screenshots/
 dist-ssr/
 .cache/
 .vite/
