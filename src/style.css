@@ -1,0 +1,120 @@
+:root {
+  --paper: #e9e2d5;
+  --paper-deep: #d9cebd;
+  --ink: #1f1a15;
+  --ink-soft: #63584b;
+  --ink-faint: #8d8172;
+  --line: rgba(38, 30, 22, 0.14);
+  --line-strong: rgba(38, 30, 22, 0.24);
+  --glass: rgba(247, 241, 232, 0.74);
+  --glass-strong: rgba(249, 244, 236, 0.9);
+  --glass-dark: rgba(27, 23, 19, 0.7);
+  --glass-dark-strong: rgba(24, 20, 16, 0.86);
+  --cream: #f6efe4;
+  --amber: #d08a49;
+  --amber-deep: #a9642e;
+  --amber-glow: #f1bd83;
+  --green: #7f9a74;
+  --danger: #b4533b;
+  --font-sans: 'Manrope Variable', 'Manrope', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+  --radius-lg: 22px;
+  --radius-md: 16px;
+  --radius-sm: 11px;
+  --shadow-soft: 0 18px 50px -22px rgba(24, 17, 10, 0.45), 0 2px 6px rgba(24, 17, 10, 0.08);
+  --shadow-panel: 0 28px 70px -28px rgba(18, 12, 7, 0.6), 0 3px 10px rgba(18, 12, 7, 0.14);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  background: #161210;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  overflow: hidden;
+  font-family: var(--font-sans);
+  color: var(--ink);
+  background: #161210;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
+}
+
+canvas {
+  display: block;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.45s var(--ease), transform 0.45s var(--ease);
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.pop-enter-active,
+.pop-leave-active {
+  transition: opacity 0.22s var(--ease), transform 0.28s var(--ease);
+}
+.pop-enter-from,
+.pop-leave-to {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

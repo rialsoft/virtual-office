@@ -1,0 +1,117 @@
+{
+  "modern_arm_chair_01": {
+    "name": "Modern Arm Chair 01",
+    "authors": {
+      "Vibrant Nordic": "All"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/modern_arm_chair_01"
+  },
+  "modern_ceiling_lamp_01": {
+    "name": "Modern Ceiling Lamp 01",
+    "authors": {
+      "James Ray Cock": "All"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/modern_ceiling_lamp_01"
+  },
+  "potted_plant_02": {
+    "name": "Potted Plant 02",
+    "authors": {
+      "Rico Cilliers": "All"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/potted_plant_02"
+  },
+  "potted_plant_04": {
+    "name": "Potted Plant 04",
+    "authors": {
+      "James Ray Cock": "All"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/potted_plant_04"
+  },
+  "wall_clock": {
+    "name": "Wall Clock",
+    "authors": {
+      "PierreB3D": "All"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/wall_clock"
+  },
+  "modern_wooden_cabinet": {
+    "name": "Modern Wooden Cabinet",
+    "authors": {
+      "Patrik Pangerl": "All"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/modern_wooden_cabinet"
+  },
+  "steel_frame_shelves_01": {
+    "name": "Steel Frame Shelves 01",
+    "authors": {
+      "James Ray Cock": "All"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/steel_frame_shelves_01"
+  },
+  "herringbone_parquet": {
+    "name": "Herringbone Parquet",
+    "authors": {
+      "Jenelle van Heerden": "Processing",
+      "Sergej Majboroda": "Photography"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/herringbone_parquet"
+  },
+  "beige_wall_001": {
+    "name": "Beige Wall 001",
+    "authors": {
+      "Dimitrios Savva": "Photography",
+      "Rico Cilliers": "Processing"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/beige_wall_001"
+  },
+  "white_oak_veneer": {
+    "name": "White Oak Veneer",
+    "authors": {
+      "Jenelle van Heerden": "All"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/white_oak_veneer"
+  },
+  "rough_linen": {
+    "name": "Rough Linen",
+    "authors": {
+      "colormass": "Photography",
+      "Rico Cilliers": "Processing"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/rough_linen"
+  },
+  "small_empty_room_2": {
+    "name": "Small Empty Room 2",
+    "authors": {
+      "Sergej Majboroda": "All"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/small_empty_room_2"
+  },
+  "unfinished_office": {
+    "name": "Unfinished Office",
+    "authors": {
+      "Sergej Majboroda": "All"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/unfinished_office"
+  },
+  "small_empty_room_4": {
+    "name": "Small Empty Room 4",
+    "authors": {
+      "Sergej Majboroda": "All"
+    },
+    "licence": "CC0",
+    "source": "https://polyhaven.com/a/small_empty_room_4"
+  }
+}

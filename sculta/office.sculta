@@ -1,0 +1,188 @@
+# ============================================================
+#  RUANG KERJA — kantor minimalis Japandi
+#  Sculta-Pipe · satuan meter · interior 8.0 x 5.6 x 3.05 m
+#  Sumbu Sculta: X kiri-kanan, Y belakang-depan, Z atas.
+#  Pintu di X=+4, jendela di X=-4 (Y -0.9..2.3).
+#  Jalankan: sculta eval --scene --out office_sculta.glb office.sculta
+# ============================================================
+units("m")
+
+W = 8.0
+D = 5.6
+H = 3.05
+T = 0.12
+
+# ==================== 1. SHELL ====================
+floor_slab = box(W, D, 0.08, at=(0, 0, -0.04)) | mat("floor_oak", color=(0.45, 0.30, 0.18), roughness=0.55) | intent("seated") | group("office/shell/floor")
+
+ceiling_slab = box(W, D, 0.10, at=(0, 0, H + 0.05)) | mat("ceiling_plaster", color=(0.78, 0.75, 0.69), roughness=0.9) | intent("seated") | group("office/shell/ceiling")
+
+back_wall = box(W, T, H, at=(0, D/2 + T/2, H/2)) | mat("wall_plaster", color=(0.78, 0.74, 0.67), roughness=0.9) | intent("seated") | group("office/shell/walls")
+front_wall = box(W, T, H, at=(0, -D/2 - T/2, H/2)) | mat("wall_plaster", color=(0.78, 0.74, 0.67), roughness=0.9) | intent("seated") | group("office/shell/walls")
+
+# dinding kanan (X=+4) dengan bukaan pintu Y -2.08..-1.12, Z 0..2.16
+_right_a = box(T, 0.72, H, at=(4 + T/2, -2.44, H/2))
+_right_b = box(T, 3.92, H, at=(4 + T/2, 0.84, H/2))
+_right_top = box(T, 0.96, 0.89, at=(4 + T/2, -1.6, 2.605))
+right_wall = union([_right_a, _right_b, _right_top]) | mat("wall_plaster", color=(0.78, 0.74, 0.67), roughness=0.9) | intent("seated") | group("office/shell/walls")
+
+# dinding kiri (X=-4) dengan bukaan jendela Y -0.9..2.3, Z 0.28..2.86
+_left_bot = box(T, 3.2, 0.28, at=(-4 - T/2, 0.7, 0.14))
+_left_top = box(T, 3.2, 0.19, at=(-4 - T/2, 0.7, 2.955))
+_left_pier_a = box(T, 1.9, H, at=(-4 - T/2, -1.85, H/2))
+_left_pier_b = box(T, 0.5, H, at=(-4 - T/2, 2.55, H/2))
+left_wall = union([_left_bot, _left_top, _left_pier_a, _left_pier_b]) | mat("wall_plaster", color=(0.78, 0.74, 0.67), roughness=0.9) | intent("seated") | group("office/shell/walls")
+
+# ==================== 2. JENDELA ====================
+win_sill = box(0.24, 3.34, 0.05, at=(-3.90, 0.68, 0.305)) | bevel(all, 0.012, 1) | mat("sill_oak", color=(0.42, 0.27, 0.15), roughness=0.5) | intent("seated") | group("office/window/frame")
+
+_win_frame = union([
+  box(0.075, 3.12, 0.05, at=(-3.985, 0.7, 0.355)),
+  box(0.075, 3.12, 0.05, at=(-3.985, 0.7, 2.835)),
+  box(0.075, 0.05, 2.43, at=(-3.985, -0.875, 1.585)),
+  box(0.075, 0.05, 2.43, at=(-3.985, 2.275, 1.585)),
+  box(0.065, 0.045, 2.43, at=(-3.985, 0.1667, 1.585)),
+  box(0.065, 0.045, 2.43, at=(-3.985, 1.2333, 1.585)),
+  box(0.065, 3.10, 0.04, at=(-3.985, 0.7, 2.35))
+]) | mat("window_bronze", color=(0.06, 0.055, 0.05), metallic=0.8, roughness=0.34) | intent("seated") | group("office/window/frame")
+win_frame = _win_frame
+
+_pane_w = 1.0033
+_glass_a = box(0.012, _pane_w, 2.43, at=(-4.06, -0.3492, 1.595))
+_glass_b = box(0.012, _pane_w, 2.43, at=(-4.06, 0.7, 1.595))
+_glass_c = box(0.012, _pane_w, 2.43, at=(-4.06, 1.7492, 1.595))
+win_glass = union([_glass_a, _glass_b, _glass_c]) | mat("window_glass", color=(0.72, 0.82, 0.86), roughness=0.08) | intent("display") | group("office/window/glass")
+
+# ==================== 3. PLAFON COVE ====================
+_cove = union([
+  box(0.45, D, 0.18, at=(-3.775, 0, 2.96)),
+  box(0.45, D, 0.18, at=(3.775, 0, 2.96)),
+  box(7.10, 0.45, 0.18, at=(0, -2.575, 2.96)),
+  box(7.10, 0.45, 0.18, at=(0, 2.575, 2.96))
+]) | mat("ceiling_plaster", color=(0.78, 0.75, 0.69), roughness=0.9) | intent("seated") | group("office/trim/cove")
+cove_ceiling = _cove
+
+_led_x1 = box(0.022, 4.64, 0.02, at=(-3.535, 0, 2.9))
+_led_x2 = box(0.022, 4.64, 0.02, at=(3.535, 0, 2.9))
+_led_y1 = box(7.04, 0.022, 0.02, at=(0, -2.335, 2.9))
+_led_y2 = box(7.04, 0.022, 0.02, at=(0, 2.335, 2.9))
+cove_led = union([_led_x1, _led_x2, _led_y1, _led_y2]) | mat("led_warm", color=(1.0, 0.72, 0.42), roughness=0.4, emissive=(1.0, 0.62, 0.3)) | intent("display") | group("office/trim/cove_led")
+
+# ==================== 4. SKIRTING ====================
+_skirt = union([
+  box(W, 0.02, 0.085, at=(0, 2.79, 0.0425)),
+  box(W, 0.02, 0.085, at=(0, -2.79, 0.0425)),
+  box(0.02, 0.71, 0.085, at=(3.99, -2.445, 0.0425)),
+  box(0.02, 3.90, 0.085, at=(3.99, 0.85, 0.0425)),
+  box(0.02, 3.2, 0.085, at=(-3.99, 0.7, 0.0425)),
+  box(0.02, 1.9, 0.085, at=(-3.99, -1.85, 0.0425)),
+  box(0.02, 0.5, 0.085, at=(-3.99, 2.55, 0.0425))
+]) | mat("skirting_oak", color=(0.30, 0.18, 0.09), roughness=0.52) | intent("seated") | intent("sheet") | group("office/trim/skirting")
+skirting = _skirt
+
+# ==================== 5. PINTU ====================
+door_slab = box(0.045, 0.92, 2.12, at=(4.035, -1.6, 1.075)) | mat("door_oak", color=(0.24, 0.145, 0.08), roughness=0.5) | intent("seated") | group("office/door/slab")
+
+_door_groove_proto = box(0.008, 0.012, 1.86) | intent("display")
+door_grooves = inst(_door_groove_proto | mat("door_groove", color=(0.14, 0.08, 0.045), roughness=0.65), at=[(4.010, -1.6 + d, 1.08) for d in [-0.3, -0.1, 0.1, 0.3]], group="office/door/grooves", name="door_groove")
+
+_door_casing = union([
+  box(0.05, 1.10, 0.07, at=(3.98, -1.6, 2.19)),
+  box(0.05, 0.07, 2.19, at=(3.98, -2.085, 1.095)),
+  box(0.05, 0.07, 2.19, at=(3.98, -1.115, 1.095))
+]) | mat("door_casing", color=(0.20, 0.12, 0.065), roughness=0.5) | intent("seated") | group("office/door/casing")
+door_casing = _door_casing
+
+_door_handle = union([
+  box(0.016, 0.06, 0.16, at=(3.998, -1.25, 1.05)),
+  box(0.03, 0.16, 0.028, at=(3.976, -1.31, 1.06))
+]) | mat("brass", color=(0.72, 0.52, 0.24), metallic=0.85, roughness=0.28) | intent("seated") | group("office/door/handle")
+door_handle = _door_handle
+
+# ==================== 6. SLAT WALL (X=+4, Y -0.4..1.9) ====================
+slat_backing = box(0.02, 2.3, 2.72, at=(3.99, 0.75, 1.36)) | mat("acoustic_felt", color=(0.10, 0.095, 0.085), roughness=0.95) | intent("seated") | group("office/trim/slat_wall")
+
+_slat_proto = box(0.045, 0.045, 2.72) | bevel(all, 0.007, 1)
+slat_wall = inst(_slat_proto | mat("slat_oak", color=(0.46, 0.30, 0.17), roughness=0.55) | intent("seated") | intent("display"), at=[(3.9575, -0.355 + i * 0.085, 1.36) for i in range(27)], group="office/trim/slat_wall", name="slat")
+
+# ==================== 7. SHELVES DINDING BELAKANG ====================
+_shelf_a = box(2.8, 0.26, 0.045, at=(-0.8, 2.66, 1.42))
+_shelf_b = box(2.8, 0.26, 0.045, at=(-0.8, 2.66, 1.84))
+shelves = union([_shelf_a, _shelf_b]) | bevel(all, 0.01, 1) | mat("shelf_oak", color=(0.40, 0.25, 0.13), roughness=0.52) | intent("seated") | group("office/trim/shelves")
+
+# ==================== 8. BENCH & FRAME SENI (DINDING DEPAN Y=-2.8) ====================
+_bench_top = box(2.4, 0.42, 0.065, at=(-0.55, -2.58, 0.47))
+_bench_shelf = box(2.1, 0.34, 0.04, at=(-0.55, -2.61, 0.22))
+bench = union([_bench_top, _bench_shelf]) | bevel(all, 0.012, 1) | mat("bench_oak", color=(0.42, 0.27, 0.14), roughness=0.5) | intent("seated") | group("furniture/bench")
+
+# frame A — FRAME VIDEO 16:9: kanvas 0.96 x 0.54, bingkai luar 1.044 x 0.624, di x=-1.2, pusat z=1.68
+_fa_x = -1.2
+_fa_z = 1.68
+_frame_a = union([
+  box(1.044, 0.05, 0.042, at=(_fa_x, -2.775, _fa_z + 0.291)),
+  box(1.044, 0.05, 0.042, at=(_fa_x, -2.775, _fa_z - 0.291)),
+  box(0.042, 0.05, 0.54, at=(_fa_x - 0.501, -2.775, _fa_z)),
+  box(0.042, 0.05, 0.54, at=(_fa_x + 0.501, -2.775, _fa_z))
+]) | mat("frame_oak", color=(0.33, 0.20, 0.10), roughness=0.48) | intent("seated") | group("furniture/art/frame_a")
+frame_a = _frame_a
+_canvas_a = box(0.96, 0.012, 0.54, at=(_fa_x, -2.782, _fa_z)) | mat("art_video", color=(0.06, 0.055, 0.05), roughness=0.35) | intent("seated") | group("furniture/art/canvas_a")
+canvas_a = _canvas_a
+
+# frame B (0.56 x 0.76) di x=-0.35, pusat z=1.58
+_fb_x = -0.35
+_fb_z = 1.58
+_frame_b = union([
+  box(0.56, 0.05, 0.04, at=(_fb_x, -2.775, _fb_z + 0.36)),
+  box(0.56, 0.05, 0.04, at=(_fb_x, -2.775, _fb_z - 0.36)),
+  box(0.04, 0.05, 0.68, at=(_fb_x - 0.26, -2.775, _fb_z)),
+  box(0.04, 0.05, 0.68, at=(_fb_x + 0.26, -2.775, _fb_z))
+]) | mat("frame_oak", color=(0.33, 0.20, 0.10), roughness=0.48) | intent("seated") | group("furniture/art/frame_b")
+frame_b = _frame_b
+_canvas_b = box(0.48, 0.012, 0.68, at=(_fb_x, -2.782, _fb_z)) | mat("art_canvas_b", color=(0.75, 0.62, 0.48), roughness=0.85) | intent("seated") | group("furniture/art/canvas_b")
+canvas_b = _canvas_b
+
+# ==================== 9. RUG ====================
+rug = box(2.4, 1.9, 0.012, at=(-2.45, -1.25, 0.007)) | bevel(all, 0.005, 1) | mat("rug_linen", color=(0.62, 0.55, 0.45), roughness=0.95) | intent("seated") | intent("reveal")
+
+# ==================== 10. MEJA KERJA ====================
+desk_top = box(2.25, 0.78, 0.05, at=(-0.8, 2.36, 0.745)) | bevel(all, 0.018, 2) | mat("desk_oak", color=(0.44, 0.28, 0.15), roughness=0.42) | intent("seated") | group("furniture/desk/top")
+
+desk_inlay = box(1.75, 0.30, 0.005, at=(-0.8, 2.34, 0.7685)) | bevel(all, 0.002, 1) | mat("resin_flake", color=(0.16, 0.10, 0.065), roughness=0.16) | intent("seated") | group("furniture/desk/inlay")
+
+# kaki meja: profil U, prototype lokal di x=0
+_leg_proto = union([
+  box(0.045, 0.045, 0.67, at=(0, -0.31, 0.365)),
+  box(0.045, 0.045, 0.67, at=(0, 0.31, 0.365)),
+  box(0.045, 0.665, 0.045, at=(0, 0, 0.03)),
+  box(0.045, 0.665, 0.045, at=(0, 0, 0.695))
+]) | bevel(all, 0.006, 1) | mat("steel_graphite", color=(0.075, 0.075, 0.08), metallic=0.8, roughness=0.38) | intent("seated")
+desk_legs = inst(_leg_proto, at=[(-1.80, 2.36, 0), (0.20, 2.36, 0)], group="furniture/desk/legs", name="desk_leg")
+
+desk_crossbar = box(1.96, 0.04, 0.045, at=(-0.8, 2.64, 0.66)) | mat("steel_graphite", color=(0.075, 0.075, 0.08), metallic=0.8, roughness=0.38) | intent("seated") | group("furniture/desk/legs")
+
+# laci gantung sisi kanan
+_drawer_body = box(0.50, 0.56, 0.42, at=(0.02, 2.45, 0.49)) | bevel(all, 0.012, 1)
+_drawer_f1 = box(0.48, 0.022, 0.185, at=(0.02, 2.162, 0.60)) | bevel(all, 0.008, 1)
+_drawer_f2 = box(0.48, 0.022, 0.185, at=(0.02, 2.162, 0.385)) | bevel(all, 0.008, 1)
+drawers = union([_drawer_body, _drawer_f1, _drawer_f2]) | mat("cabinet_oak", color=(0.35, 0.21, 0.11), roughness=0.5) | intent("seated") | group("furniture/desk/drawers")
+
+_pull_1 = box(0.17, 0.022, 0.014, at=(0.02, 2.136, 0.655))
+_pull_2 = box(0.17, 0.022, 0.014, at=(0.02, 2.136, 0.43))
+drawer_pulls = union([_pull_1, _pull_2]) | bevel(all, 0.005, 1) | mat("brass", color=(0.72, 0.52, 0.24), metallic=0.85, roughness=0.28) | intent("seated") | group("furniture/desk/drawers")
+
+# ==================== 11. MONITOR ====================
+_mon_base = box(0.24, 0.18, 0.018, at=(-0.85, 2.60, 0.779)) | bevel(all, 0.008, 1)
+_mon_neck = box(0.06, 0.04, 0.235, at=(-0.85, 2.68, 0.885))
+_mon_body = box(0.66, 0.038, 0.40, at=(-0.85, 2.68, 1.02)) | bevel(all, 0.012, 1)
+monitor_body = union([_mon_base, _mon_neck, _mon_body]) | mat("monitor_shell", color=(0.07, 0.068, 0.065), metallic=0.35, roughness=0.42) | intent("seated") | group("furniture/desk/monitor")
+
+monitor_screen = box(0.62, 0.008, 0.352, at=(-0.85, 2.656, 1.025)) | mat("monitor_screen", color=(0.15, 0.12, 0.1), roughness=0.18, emissive=(0.9, 0.72, 0.5)) | intent("display") | group("furniture/desk/monitor")
+
+# ==================== 12. KEYBOARD & MOUSE ====================
+_kb_base = box(0.38, 0.13, 0.012, at=(-0.75, 2.10, 0.776)) | bevel(all, 0.004, 1)
+_kb_keys = [box(0.022, 0.020, 0.006, at=(-0.888 + i * 0.028, 2.048 + j * 0.026, 0.785)) for i in range(13) for j in range(5)]
+_keyboard = union([_kb_base] + _kb_keys) | mat("keycap", color=(0.10, 0.10, 0.105), roughness=0.55) | intent("seated") | group("furniture/desk/keyboard")
+keyboard = _keyboard
+
+_mouse = box(0.058, 0.10, 0.028, at=(-0.44, 2.10, 0.784)) | bevel(all, 0.012, 2) | mat("mouse_shell", color=(0.11, 0.11, 0.115), roughness=0.35) | intent("seated") | group("furniture/desk/mouse")
+mouse = _mouse

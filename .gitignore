@@ -1,0 +1,12 @@
+node_modules/
+dist/
+docs/
+dist-ssr/
+.cache/
+.vite/
+*.local
+.DS_Store
+test-results/
+playwright-report/
+.vercel/
+*.tsbuildinfo
