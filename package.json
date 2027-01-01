@@ -13,7 +13,8 @@
     "test:e2e": "npm run build && playwright test",
     "assets:fetch": "node scripts/fetch-assets.mjs",
     "assets:sculta": "bash scripts/build-sculta.sh",
-    "assets:profiles": "node scripts/setup-webxr-profiles.mjs"
+    "assets:profiles": "node scripts/setup-webxr-profiles.mjs",
+    "assets:hemat": "node scripts/build-hemat-assets.mjs"
   },
   "dependencies": {
     "three": "0.188.0",

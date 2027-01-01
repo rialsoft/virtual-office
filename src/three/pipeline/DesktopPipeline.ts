@@ -251,6 +251,8 @@ export class DesktopPipeline {
   private width = 1;
   private height = 1;
   private pixelRatio = 1;
+  private sized = false;
+  private active = true;
   private config: PipelineConfig = {
     msaa: 4,
     ao: true,
@@ -397,7 +399,23 @@ export class DesktopPipeline {
     this.width = Math.max(2, Math.floor(width));
     this.height = Math.max(2, Math.floor(height));
     this.pixelRatio = pixelRatio;
-    this.rebuildTargets();
+    this.sized = true;
+    if (this.active) this.rebuildTargets();
+  }
+
+  /** Aktif/nonaktifkan pipeline. Saat nonaktif semua render target dibebaskan (mode hemat). */
+  setActive(active: boolean): void {
+    if (this.active === active) return;
+    this.active = active;
+    if (!active) {
+      this.disposeTargets();
+    } else if (this.sized) {
+      this.rebuildTargets();
+    }
+  }
+
+  isActive(): boolean {
+    return this.active;
   }
 
   setExposure(exposure: number): void {
@@ -413,7 +431,7 @@ export class DesktopPipeline {
 
   setConfig(partial: Partial<PipelineConfig>): void {
     this.config = { ...this.config, ...partial };
-    this.rebuildTargets();
+    if (this.active && this.sized) this.rebuildTargets();
   }
 
   getConfig(): PipelineConfig {
@@ -552,6 +570,7 @@ export class DesktopPipeline {
   }
 
   render(time: number): void {
+    if (!this.active) return;
     const renderer = this.renderer;
     const scene = this.scene;
     const camera = this.camera;
@@ -698,6 +717,7 @@ export class DesktopPipeline {
   }
 
   dispose(): void {
+    this.active = false;
     this.disposeTargets();
     this.aoMat.dispose();
     this.blurMat.dispose();

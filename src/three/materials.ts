@@ -3,6 +3,7 @@ import type { CSM } from 'three/addons/csm/CSM.js';
 import type { ClockTimeParts } from './clock';
 import { createDynamicScreen, makeArtTexture, makeRugTexture } from './procedural';
 import { compactTexture } from './textureUtils';
+import { surfaceMaterial } from './lite';
 
 export interface PBRTextureSet {
   diff: THREE.Texture;
@@ -87,7 +88,7 @@ export function createMaterialLibrary({ textures, anisotropy }: MaterialLibraryO
   // ---------- Arsitektur ----------
   const floor = add(
     'floor_oak',
-    new THREE.MeshPhysicalMaterial({
+    surfaceMaterial({
       map: floorTex.diff,
       normalMap: floorTex.nor,
       normalScale: new THREE.Vector2(0.85, 0.85),
@@ -174,7 +175,7 @@ export function createMaterialLibrary({ textures, anisotropy }: MaterialLibraryO
     color: number,
     opts: { clearcoat?: number; clearcoatRoughness?: number; roughness?: number; isHero?: boolean } = {},
   ): THREE.MeshPhysicalMaterial => {
-    const mat = new THREE.MeshPhysicalMaterial({
+    const mat = surfaceMaterial({
       map: oakTex.diff,
       normalMap: oakTex.nor,
       normalScale: new THREE.Vector2(0.62, 0.62),
@@ -205,7 +206,7 @@ export function createMaterialLibrary({ textures, anisotropy }: MaterialLibraryO
   wood('cabinet_oak', 0x9a704e, { clearcoat: 0.3 });
 
   // Resin dengan clearcoat + flake prosedural
-  const resinFlake = new THREE.MeshPhysicalMaterial({
+  const resinFlake = surfaceMaterial({
     color: 0x2c1d14,
     roughness: 0.34,
     metalness: 0.22,
@@ -297,7 +298,7 @@ vec3 rkRand3( vec3 p ) {
 
   const rug = add(
     'rug_linen',
-    new THREE.MeshPhysicalMaterial({
+    surfaceMaterial({
       map: makeRugTexture(),
       normalMap: linenTex.nor,
       normalScale: new THREE.Vector2(1.0, 1.0),
@@ -319,7 +320,7 @@ vec3 rkRand3( vec3 p ) {
 
   add(
     'monitor_shell',
-    new THREE.MeshPhysicalMaterial({
+    surfaceMaterial({
       color: 0x151619,
       metalness: 0.45,
       roughness: 0.34,
@@ -331,7 +332,7 @@ vec3 rkRand3( vec3 p ) {
   add('keycap', new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.52, metalness: 0.08 }));
   add(
     'mouse_shell',
-    new THREE.MeshPhysicalMaterial({
+    surfaceMaterial({
       color: 0x1b1c1f,
       roughness: 0.26,
       metalness: 0.15,
@@ -352,7 +353,7 @@ vec3 rkRand3( vec3 p ) {
   );
   const glass = add(
     'window_glass',
-    new THREE.MeshPhysicalMaterial({
+    surfaceMaterial({
       color: 0xcfe0e6,
       transparent: true,
       opacity: 0.12,
@@ -413,6 +414,8 @@ vec3 rkRand3( vec3 p ) {
       const std = mat as THREE.MeshStandardMaterial;
       if (!std.isMeshStandardMaterial) continue;
       if (mat === glass) continue;
+      // CSM memasang onBeforeCompile-nya sendiri; rangkai ulang hook kustom dari peta hooks
+      // agar aman saat CSM dibuat ulang (mis. ganti jumlah cascade).
       csm.setupMaterial(std);
       const csmHook = mat.onBeforeCompile;
       const custom = hooks.get(mat);
@@ -422,6 +425,9 @@ vec3 rkRand3( vec3 p ) {
           custom.fn(shader);
         } as any;
       }
+      const cacheKey = `rk-${custom?.key ?? 'std'}-c${csm.cascades}`;
+      mat.customProgramCacheKey = () => cacheKey;
+      mat.needsUpdate = true;
     }
   };
 

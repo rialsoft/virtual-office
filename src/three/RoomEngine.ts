@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CSM } from 'three/addons/csm/CSM.js';
 import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { loadAssets } from './assetLoader';
 import { getClockParts, type ClockTimeParts } from './clock';
 import {
@@ -11,6 +12,7 @@ import {
   XR_SETTINGS,
   type PresetId,
   type QualityId,
+  type QualitySettings,
   type ResolvedQuality,
 } from './config';
 import {
@@ -27,6 +29,7 @@ import { createFrameVideo, type FrameVideoHandle } from './frameVideo';
 import { createMaterialLibrary, type MaterialLibrary } from './materials';
 import { DesktopPipeline } from './pipeline/DesktopPipeline';
 import { buildScene, type BuiltScene } from './sceneBuilder';
+import { setLiteMode } from './lite';
 import { clamp, damp } from './utils';
 
 export interface XrState {
@@ -60,6 +63,7 @@ export interface RoomEngineOptions {
   onXrState?: (state: XrState) => void;
   onStats?: (stats: EngineStats) => void;
   onPresetApplied?: (preset: PresetId) => void;
+  onContextLost?: (message: string) => void;
 }
 
 interface DesktopSnapshot {
@@ -81,13 +85,23 @@ export class RoomEngine {
   private sceneData!: BuiltScene;
   private frameVideo: FrameVideoHandle | null = null;
   private frameVideoCanvas: THREE.Mesh | null = null;
-  private beams!: VolumetricBeamsHandle;
+  private beams: VolumetricBeamsHandle | null = null;
   private csm!: CSM;
+  private csmCascades = 3;
   private pipeline!: DesktopPipeline;
   private pmrem!: THREE.PMREMGenerator;
+  private hdrs: Partial<Record<PresetId, THREE.DataTexture>> | null = null;
+  private envLoading = new Set<PresetId>();
   private envMaps: Partial<Record<PresetId, THREE.WebGLRenderTarget>> = {};
   private probeRT: THREE.WebGLRenderTarget | null = null;
   private csmSetupMaterials = new Set<THREE.Material>();
+  private lite = false;
+  private sizeApplied = false;
+  private resizeTimer: number | null = null;
+  private probeTimer: number | null = null;
+  private contextLost = false;
+  private lastRenderTime = 0;
+  private realFrameMsAccum = 0;
 
   private ready = false;
   private disposed = false;
@@ -153,10 +167,32 @@ export class RoomEngine {
   private onResize = (): void => {
     if (!this.ready || this.disposed) return;
     if (this.xrActive) return;
-    this.applySize();
+    if (this.resizeTimer !== null) window.clearTimeout(this.resizeTimer);
+    this.resizeTimer = window.setTimeout(() => {
+      this.resizeTimer = null;
+      if (!this.ready || this.disposed || this.xrActive) return;
+      this.applySize();
+    }, 180);
+  };
+  private onContextLost = (event: Event): void => {
+    event.preventDefault();
+    if (this.disposed || this.contextLost) return;
+    this.contextLost = true;
+    try {
+      this.renderer?.setAnimationLoop(null);
+    } catch {
+      /* noop */
+    }
+    this.options.onContextLost?.(
+      'Konteks grafis (WebGL) terputus karena beban perangkat. Tutup tab lain lalu muat ulang untuk melanjutkan.',
+    );
+  };
+  private onContextRestored = (): void => {
+    // Biarkan pengguna memuat ulang lewat tombol Coba Lagi; driver yang bermasalah bisa reset berulang.
   };
   private onVisibility = (): void => {
     this.lastTime = 0;
+    this.lastRenderTime = 0;
   };
   private onXrSessionStart = (): void => this.handleXrSessionStart();
   private onXrSessionEnd = (): void => this.handleXrSessionEnd();
@@ -175,7 +211,8 @@ export class RoomEngine {
   async init(): Promise<void> {
     const renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
+      // Post-processing memakai render target sendiri; MSAA backbuffer default hanya boros memori.
+      antialias: false,
       alpha: false,
       stencil: false,
       depth: true,
@@ -183,6 +220,8 @@ export class RoomEngine {
       preserveDrawingBuffer: false,
     });
     this.renderer = renderer;
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
@@ -212,64 +251,52 @@ export class RoomEngine {
     this.yaw = this.rig.rotation.y;
     this.pitch = ROOM.spawn.pitch;
 
-    const bundle = await loadAssets((fraction, label) => this.options.onProgress?.(fraction, label));
+    const resolved = this.resolveQuality(this.qualitySetting, renderer);
+    this.resolvedQuality = resolved;
+    this.lite = QUALITY[resolved].lite;
+    setLiteMode(this.lite);
+
+    const bundle = await loadAssets(
+      (fraction, label) => this.options.onProgress?.(fraction, label),
+      { lite: this.lite, initialPreset: this.currentPreset },
+    );
     if (this.disposed) return;
     this.options.onProgress?.(0.965, 'Menyusun material & dekorasi');
 
-    const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const anisotropy = Math.min(this.lite ? 2 : 8, renderer.capabilities.getMaxAnisotropy());
     this.materials = createMaterialLibrary({ textures: bundle.textures, anisotropy });
     this.sceneData = buildScene({ scene: this.scene, bundle, materials: this.materials });
 
     // Frame video di dinding (frame A): pasang VideoTexture pada kanvas 16:9.
     this.frameVideoCanvas = this.sceneData.videoCanvasMesh;
     if (this.frameVideoCanvas) {
-      this.frameVideo = createFrameVideo('/videos/frame-video.mp4');
+      // Mode hemat: video baru diunduh & didekode saat pengguna menekan Start.
+      this.frameVideo = createFrameVideo('/videos/frame-video.mp4', { lazy: this.lite });
       this.frameVideoCanvas.material = this.frameVideo.material;
     }
 
-    // Environment map HDR → PMREM
+    // Environment map HDR → PMREM (hanya preset aktif yang diproses & disimpan)
     this.options.onProgress?.(0.978, 'Memproses HDRI ke PMREM');
+    this.hdrs = bundle.hdrs;
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.pmrem.compileEquirectangularShader();
-    (Object.keys(PRESETS) as PresetId[]).forEach((id) => {
-      const target = this.pmrem.fromEquirectangular(bundle.hdrs[id]);
-      target.texture.name = `Env_${id}`;
-      this.envMaps[id] = target;
-      bundle.hdrs[id].dispose();
-    });
-
-    // CSM
-    this.csm = new CSM({
-      maxFar: 16,
-      mode: 'practical',
-      parent: this.scene,
-      shadowMapSize: QUALITY[this.resolveQuality(this.qualitySetting)].shadowSize,
-      lightDirection: this.sunDir.clone(),
-      camera: this.camera,
-      cascades: 3,
-      lightMargin: 13,
-      lightNear: 0.4,
-      lightFar: 70,
-      lightIntensity: PRESETS[this.currentPreset].sunIntensity,
-      shadowBias: PRESETS[this.currentPreset].sunShadow,
-    });
-    this.csm.fade = true;
-    for (const light of this.csm.lights) {
-      light.shadow.normalBias = 0.035;
-      light.shadow.bias = PRESETS[this.currentPreset].sunShadow;
-      light.color.set(PRESETS[this.currentPreset].sunColor);
-      light.intensity = PRESETS[this.currentPreset].sunIntensity;
+    this.ensureEnvMap(this.currentPreset);
+    if (this.lite && this.hdrs) {
+      // Hemat: setelah PMREM jadi, buang HDR mentah; preset lain dimuat saat dipilih.
+      for (const hdr of Object.values(this.hdrs)) hdr?.dispose();
+      this.hdrs = null;
     }
+
+    const q = QUALITY[this.resolvedQuality];
+
+    // CSM (jumlah cascade mengikuti profil kualitas)
+    this.csm = this.buildCsm(q.cascades, q.shadowSize);
+    this.csmCascades = q.cascades;
     this.setupCSMForScene();
 
-    // Efek volumetrik
+    // Efek volumetrik (tidak dibuat sama sekali di mode hemat)
     this.options.onProgress?.(0.99, 'Menyiapkan bayangan & berkas cahaya');
-    const q = QUALITY[this.resolveQuality(this.qualitySetting)];
-    this.beams = createVolumetricBeams(this.scene, {
-      steps: q.beamSteps,
-      dustCount: q.dustCount,
-      sunSize: 1024,
-    });
+    this.syncBeams(q);
 
     // Pipeline desktop
     this.pipeline = new DesktopPipeline({
@@ -285,11 +312,9 @@ export class RoomEngine {
     this.setupControllers();
 
     // Ukuran, kualitas, preset awal
-    this.renderer.toneMapping = THREE.NoToneMapping;
     this.applyQuality(this.qualitySetting, true);
     this.applySize();
     this.applyPreset(this.currentPreset, true);
-    this.renderer.toneMapping = THREE.NoToneMapping;
 
     window.addEventListener('keydown', this.onKeyDown, { passive: false });
     window.addEventListener('keyup', this.onKeyUp);
@@ -315,6 +340,137 @@ export class RoomEngine {
 
     void this.detectXrSupport();
     this.options.onProgress?.(1, 'Selesai');
+    // Probe refleksi lokal dijadwalkan setelah halaman tenang agar startup tidak melonjak.
+    if (!this.lite) this.scheduleProbe();
+  }
+
+  private buildCsm(cascades: number, shadowSize: number): CSM {
+    const p = PRESETS[this.currentPreset];
+    const csm = new CSM({
+      maxFar: 16,
+      mode: 'practical',
+      parent: this.scene,
+      shadowMapSize: shadowSize,
+      lightDirection: this.sunDir.clone(),
+      camera: this.camera,
+      cascades,
+      lightMargin: 13,
+      lightNear: 0.4,
+      lightFar: 70,
+      lightIntensity: p.sunIntensity,
+      shadowBias: p.sunShadow,
+    });
+    csm.fade = true;
+    for (const light of csm.lights) {
+      light.shadow.normalBias = 0.035;
+      light.shadow.bias = p.sunShadow;
+      light.color.set(p.sunColor);
+      light.intensity = p.sunIntensity;
+    }
+    return csm;
+  }
+
+  private recreateCsm(cascades: number, shadowSize: number): void {
+    if (this.csm) {
+      this.csm.remove();
+      for (const light of this.csm.lights) {
+        if (light.shadow.map) {
+          light.shadow.map.dispose();
+          light.shadow.map = null;
+        }
+        light.dispose();
+      }
+      this.csm.dispose();
+      this.csmSetupMaterials.clear();
+    }
+    this.csm = this.buildCsm(cascades, shadowSize);
+    this.csmCascades = cascades;
+    this.setupCSMForScene();
+  }
+
+  private syncBeams(q: QualitySettings): void {
+    if (!q.beams) {
+      if (this.beams) {
+        this.beams.dispose();
+        this.beams = null;
+      }
+      return;
+    }
+    if (!this.beams) {
+      this.beams = createVolumetricBeams(this.scene, {
+        steps: q.beamSteps,
+        dustCount: q.dustCount,
+        sunSize: 1024,
+      });
+      this.beams.setPreset(PRESETS[this.currentPreset].beamColor, PRESETS[this.currentPreset].beamStrength);
+      (this.beams.material.uniforms.uSunDir.value as THREE.Vector3).copy(this.sunDir);
+    } else {
+      this.beams.setSteps(q.beamSteps);
+      this.beams.setDustCount(q.dustCount);
+    }
+  }
+
+  private ensureEnvMap(id: PresetId): void {
+    const hdr = this.hdrs?.[id];
+    if (!hdr || !this.pmrem) return;
+    if (!this.envMaps[id]) {
+      const target = this.pmrem.fromEquirectangular(hdr);
+      target.texture.name = `Env_${id}`;
+      this.envMaps[id] = target;
+    }
+    for (const key of Object.keys(this.envMaps) as PresetId[]) {
+      if (key === id) continue;
+      this.envMaps[key]?.dispose();
+      delete this.envMaps[key];
+    }
+  }
+
+  private loadEnvMapAsync(id: PresetId): void {
+    if (this.envLoading.has(id) || this.envMaps[id] || !this.pmrem || this.disposed) return;
+    this.envLoading.add(id);
+    const loader = new HDRLoader();
+    loader
+      .loadAsync(PRESETS[id].envFile)
+      .then((tex) => {
+        this.envLoading.delete(id);
+        if (this.disposed || !this.pmrem) {
+          tex.dispose();
+          return;
+        }
+        tex.mapping = THREE.EquirectangularReflectionMapping;
+        tex.colorSpace = THREE.LinearSRGBColorSpace;
+        const target = this.pmrem.fromEquirectangular(tex);
+        target.texture.name = `Env_${id}`;
+        tex.dispose();
+        if (this.currentPreset !== id) {
+          target.dispose();
+          return;
+        }
+        for (const key of Object.keys(this.envMaps) as PresetId[]) {
+          if (key === id) continue;
+          this.envMaps[key]?.dispose();
+          delete this.envMaps[key];
+        }
+        this.envMaps[id] = target;
+        const p = PRESETS[id];
+        this.scene.environment = target.texture;
+        this.scene.environmentIntensity = p.envIntensity;
+        this.scene.environmentRotation.set(0, p.envRotation, 0);
+      })
+      .catch((err) => {
+        this.envLoading.delete(id);
+        console.warn('[env] gagal memuat HDR preset:', err);
+      });
+  }
+
+  private scheduleProbe(delay = 650): void {
+    if (this.lite || this.xrActive || this.disposed) return;
+    if (this.probeTimer !== null) window.clearTimeout(this.probeTimer);
+    this.probeTimer = window.setTimeout(() => {
+      this.probeTimer = null;
+      if (this.disposed || !this.ready || this.lite || this.xrActive) return;
+      this.refreshProbe();
+    }, delay);
   }
 
   private setupCSMForScene(): void {
@@ -331,6 +487,7 @@ export class RoomEngine {
         if (this.csmSetupMaterials.has(std)) continue;
         this.csm.setupMaterial(std);
         this.csmSetupMaterials.add(std);
+        std.needsUpdate = true;
       }
     });
   }
@@ -338,13 +495,33 @@ export class RoomEngine {
   // ============================================================
   // Kualitas & ukuran
   // ============================================================
-  private resolveQuality(mode: QualityId): ResolvedQuality {
-    if (mode === 'high' || mode === 'balanced') return mode;
+  private supportsFloatTargets(renderer: THREE.WebGLRenderer): boolean {
+    try {
+      const extensions = (renderer as unknown as { extensions?: { has(name: string): boolean } }).extensions;
+      if (!extensions) return true;
+      return extensions.has('EXT_color_buffer_half_float') || extensions.has('EXT_color_buffer_float');
+    } catch {
+      return false;
+    }
+  }
+
+  private resolveQuality(mode: QualityId, renderer?: THREE.WebGLRenderer): ResolvedQuality {
+    const r = renderer ?? this.renderer;
+    if (mode === 'hemat') return 'hemat';
+    if (mode === 'high' || mode === 'balanced') {
+      // Pipeline desktop membutuhkan render target HalfFloat; bila tidak didukung, pakai mode hemat.
+      if (r && !this.supportsFloatTargets(r)) return 'hemat';
+      return mode;
+    }
     const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
     const small = Math.min(window.innerWidth, window.innerHeight) < 720;
     const memory = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 8;
     const cores = navigator.hardwareConcurrency ?? 8;
-    if (coarse || small || memory <= 4 || cores < 8) return 'balanced';
+    const uaMobile =
+      typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    // Ponsel / perangkat layar sentuh / RAM kecil otomatis memakai mode paling ringan.
+    if (coarse || small || uaMobile || memory <= 4) return 'hemat';
+    if (cores < 8) return 'balanced';
     return 'high';
   }
 
@@ -364,64 +541,111 @@ export class RoomEngine {
   }
 
   private applyQuality(mode: QualityId, resetScale: boolean): void {
-    const resolved = this.resolveQuality(mode);
-    this.resolvedQuality = resolved;
+    const resolved = this.resolveQuality(mode, this.renderer);
     const q = QUALITY[resolved];
+    this.resolvedQuality = resolved;
+    const lite = q.lite;
+    const wasLite = this.lite;
+    this.lite = lite;
     if (resetScale) {
       this.renderScale = 1;
       this.scaleSamples = [];
       this.goodWindows = 0;
     }
     if (this.pipeline) {
-      this.pipeline.setConfig({
-        msaa: q.msaa,
-        ao: q.ao,
-        aoScale: q.aoScale,
-        planar: q.planar,
-        planarScale: q.planarScale,
-        bloom: q.bloom,
-        bloomScale: q.bloomScale,
-      });
+      if (lite) {
+        // Bebaskan seluruh render target HalfFloat/MSAA; render langsung ke kanvas.
+        this.pipeline.setActive(false);
+      } else {
+        this.pipeline.setConfig({
+          msaa: q.msaa,
+          ao: q.ao,
+          aoScale: q.aoScale,
+          planar: q.planar,
+          planarScale: q.planarScale,
+          bloom: q.bloom,
+          bloomScale: q.bloomScale,
+        });
+      }
     }
-    if (this.beams) {
-      this.beams.setSteps(q.beamSteps);
-      this.beams.setDustCount(q.dustCount);
+    if (this.materials) {
+      if (lite) {
+        this.materials.floorReflectionUniforms.uReflStrength.value = 0;
+        this.materials.floorReflectionUniforms.tRefl.value = null;
+      }
     }
+    this.syncBeams(q);
     if (this.csm) {
-      this.csm.shadowMapSize = q.shadowSize;
-      for (const light of this.csm.lights) {
-        if (light.shadow.mapSize.x !== q.shadowSize) {
-          light.shadow.mapSize.set(q.shadowSize, q.shadowSize);
-          if (light.shadow.map) {
-            light.shadow.map.dispose();
-            light.shadow.map = null;
+      if (this.csmCascades !== q.cascades) {
+        this.recreateCsm(q.cascades, q.shadowSize);
+      } else {
+        this.csm.shadowMapSize = q.shadowSize;
+        for (const light of this.csm.lights) {
+          if (light.shadow.mapSize.x !== q.shadowSize) {
+            light.shadow.mapSize.set(q.shadowSize, q.shadowSize);
+            if (light.shadow.map) {
+              light.shadow.map.dispose();
+              light.shadow.map = null;
+            }
           }
         }
+        this.csm.updateFrustums();
       }
-      this.csm.updateFrustums();
+    }
+    if (lite) {
+      if (this.probeTimer !== null) {
+        window.clearTimeout(this.probeTimer);
+        this.probeTimer = null;
+      }
+      if (this.probeRT) {
+        this.probeRT.dispose();
+        this.probeRT = null;
+      }
+      this.materials?.applyEnvironment(null);
+      const env = this.envMaps[this.currentPreset];
+      if (env && this.scene) this.scene.environment = env.texture;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = PRESETS[this.currentPreset].exposure;
+      this.renderer.shadowMap.autoUpdate = true;
+    } else {
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      if (!wasLite && this.ready) this.scheduleProbe(120);
     }
     if (this.ready) {
       this.applySize();
+      if (!lite && this.pipeline && !this.pipeline.isActive()) this.pipeline.setActive(true);
       if (!this.xrActive) {
-        this.csm.update();
-        this.beams.sun.update(this.renderer, this.scene, this.sunDir);
+        if (this.csm) this.csm.update();
+        if (this.beams) this.beams.sun.update(this.renderer, this.scene, this.sunDir);
       }
     }
   }
 
   private applySize(): void {
     if (!this.camera) return;
-    this.width = Math.max(1, this.canvas.clientWidth || window.innerWidth);
-    this.height = Math.max(1, this.canvas.clientHeight || window.innerHeight);
+    const width = Math.max(1, this.canvas.clientWidth || window.innerWidth);
+    const height = Math.max(1, this.canvas.clientHeight || window.innerHeight);
     const q = QUALITY[this.resolvedQuality];
     const maxDpr = Math.min(q.maxDpr, q.pixelCap);
     const baseDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-    this.pixelRatio = Math.max(0.62, baseDpr * this.renderScale);
+    const pixelRatio = Math.max(q.lite ? 0.4 : 0.62, baseDpr * this.renderScale);
+    if (
+      this.sizeApplied &&
+      width === this.width &&
+      height === this.height &&
+      Math.abs(pixelRatio - this.pixelRatio) < 0.002
+    ) {
+      return;
+    }
+    this.width = width;
+    this.height = height;
+    this.pixelRatio = pixelRatio;
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(this.width, this.height, false);
     this.camera.aspect = this.width / this.height;
     this.camera.updateProjectionMatrix();
-    this.pipeline.setSize(this.width, this.height, this.pixelRatio);
+    this.pipeline?.setSize(this.width, this.height, this.pixelRatio);
+    this.sizeApplied = true;
   }
 
   // ============================================================
@@ -443,11 +667,16 @@ export class RoomEngine {
   private applyPreset(id: PresetId, initial: boolean): void {
     this.currentPreset = id;
     const p = PRESETS[id];
+    this.ensureEnvMap(id);
     const env = this.envMaps[id];
     if (env) {
       this.scene.environment = env.texture;
       this.scene.environmentIntensity = p.envIntensity;
       this.scene.environmentRotation.set(0, p.envRotation, 0);
+    } else {
+      this.scene.environmentIntensity = p.envIntensity;
+      this.scene.environmentRotation.set(0, p.envRotation, 0);
+      this.loadEnvMapAsync(id);
     }
     this.sunDir.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]).normalize();
     if (this.csm) {
@@ -467,20 +696,23 @@ export class RoomEngine {
     }
     this.renderer.toneMappingExposure = p.exposure;
     this.pipeline?.setExposure(p.exposure);
-    if (!initial) this.renderer.toneMapping = this.xrActive ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    if (!initial) {
+      this.renderer.toneMapping = this.xrActive || this.lite ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    }
 
     // Peta bayangan matahari untuk ray-marched beams
     if (this.beams && this.sceneData) {
       this.beams.sun.update(this.renderer, this.scene, this.sunDir);
     }
-    // Reflection probe lokal dinamis (hanya saat desktop)
-    if (this.pmrem && !this.xrActive) {
-      this.refreshProbe();
+    // Reflection probe lokal dinamis (hanya desktop non-hemat, dijadwalkan agar tidak memblokir)
+    if (!initial && this.pmrem && !this.xrActive && !this.lite) {
+      this.scheduleProbe(80);
     }
     this.options.onPresetApplied?.(id);
   }
 
   private refreshProbe(): void {
+    if (this.lite || this.xrActive || this.disposed) return;
     const renderer = this.renderer;
     const prevTarget = renderer.getRenderTarget();
     const prevAutoClear = renderer.autoClear;
@@ -638,8 +870,10 @@ export class RoomEngine {
 
   lookBy(dx: number, dy: number): void {
     if (this.xrActive || !this.ready) return;
-    this.yaw -= dx * ROOM.lookSensitivity;
-    this.pitch = clamp(this.pitch - dy * ROOM.lookSensitivity, -1.05, 0.95);
+    // Natural / inverse drag: seret ke kanan → pandangan bergerak ke kiri,
+    // seret ke bawah → pandangan bergerak ke atas (dan sebaliknya).
+    this.yaw += dx * ROOM.lookSensitivity;
+    this.pitch = clamp(this.pitch + dy * ROOM.lookSensitivity, -1.05, 0.95);
     this.camera.rotation.x = this.pitch;
   }
 
@@ -719,13 +953,21 @@ export class RoomEngine {
     this.statsWindowStart = now;
     this.frameCounter = 0;
     this.frameMsAccum = 0;
+    this.realFrameMsAccum = 0;
   }
 
   private frame(timeMs: number): void {
-    if (!this.ready || this.disposed) return;
+    if (!this.ready || this.disposed || this.contextLost) return;
     const now = performance.now();
-    const dt = this.lastTime > 0 ? Math.min(0.05, Math.max(0.0001, (timeMs - this.lastTime) / 1000)) : 0.016;
+    const rawFrameMs = this.lastTime > 0 ? timeMs - this.lastTime : 16.7;
+    const dt = this.lastTime > 0 ? Math.min(0.05, Math.max(0.0001, rawFrameMs / 1000)) : 0.016;
+    const maxFps = this.xrActive ? 0 : QUALITY[this.resolvedQuality].maxFps;
+    if (maxFps > 0 && this.lastRenderTime > 0 && timeMs - this.lastRenderTime < 1000 / maxFps - 1.5) {
+      return;
+    }
     this.lastTime = timeMs;
+    this.lastRenderTime = timeMs;
+    this.realFrameMsAccum += Math.min(250, Math.max(0, rawFrameMs));
     this.elapsed += dt;
 
     this.renderer.info.reset();
@@ -792,16 +1034,24 @@ export class RoomEngine {
     if (this.xrActive) {
       this.csm.camera = this.camera;
       this.csm.update();
-      this.beams.update(this.elapsed);
+      this.beams?.update(this.elapsed);
       this.sceneData.setHalosVisible(true);
-      this.beams.dustMaterial.uniforms.uPointScale.value = 3.0;
+      if (this.beams) this.beams.dustMaterial.uniforms.uPointScale.value = 3.0;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = PRESETS[this.currentPreset].exposure * 0.86;
       this.renderer.render(this.scene, this.camera);
+    } else if (this.lite) {
+      // Mode hemat: tanpa pipeline pasca-proses, tone-map ACES langsung ke kanvas.
+      this.csm.update();
+      this.beams?.update(this.elapsed);
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = PRESETS[this.currentPreset].exposure;
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.scene, this.camera);
     } else {
       this.csm.update();
-      this.beams.update(this.elapsed);
-      this.beams.dustMaterial.uniforms.uPointScale.value = 4.9 * this.pixelRatio;
+      this.beams?.update(this.elapsed);
+      if (this.beams) this.beams.dustMaterial.uniforms.uPointScale.value = 4.9 * this.pixelRatio;
       this.renderer.toneMapping = THREE.NoToneMapping;
       this.pipeline.render(this.elapsed);
     }
@@ -809,14 +1059,15 @@ export class RoomEngine {
     this.afterFrame(timeMs, now, dt);
   }
 
-  private afterFrame(_timeMs: number, now: number, dt: number): void {
+  private afterFrame(_timeMs: number, now: number, _dt: number): void {
     this.frameCounter++;
-    this.frameMsAccum += dt * 1000;
     this.frameIndex++;
     if (now - this.statsWindowStart >= 500) {
       const elapsedSec = (now - this.statsWindowStart) / 1000;
       this.fps = this.frameCounter / Math.max(elapsedSec, 1e-3);
-      const avgMs = this.frameMsAccum / Math.max(1, this.frameCounter);
+      // Gunakan durasi frame nyata (tidak di-clamp 50 ms) agar frame drop berat terdeteksi.
+      const avgMs = this.realFrameMsAccum / Math.max(1, this.frameCounter);
+      this.frameMsAccum = this.realFrameMsAccum;
       const stats: EngineStats = {
         fps: Math.round(this.fps),
         frameMs: Number(avgMs.toFixed(2)),
@@ -831,15 +1082,17 @@ export class RoomEngine {
       };
       this.options.onStats?.(stats);
 
-      // Adaptasi resolusi (desktop, setelah pemanasan)
-      if (this.adaptive && !this.xrActive && this.frameIndex > 120 && elapsedSec > 0.35) {
+      // Adaptasi resolusi (desktop, setelah pemanasan singkat)
+      const qCurrent = QUALITY[this.resolvedQuality];
+      if (this.adaptive && !this.xrActive && this.frameIndex > (qCurrent.lite ? 45 : 120) && elapsedSec > 0.35) {
         this.scaleSamples.push(avgMs);
         if (this.scaleSamples.length > 3) this.scaleSamples.shift();
         const med = [...this.scaleSamples].sort((a, b) => a - b)[Math.floor(this.scaleSamples.length / 2)];
-        const budget = this.resolvedQuality === 'high' ? 20 : 26;
+        const budget = qCurrent.maxFps > 0 ? 1000 / qCurrent.maxFps + 8 : this.resolvedQuality === 'high' ? 20 : 26;
+        const minScale = qCurrent.lite ? 0.4 : 0.5;
         const nowMs = performance.now();
-        if (med > budget && this.renderScale > 0.5 && nowMs - this.lastScaleChange > 2500) {
-          this.renderScale = Math.max(0.5, this.renderScale - 0.1);
+        if (med > budget && this.renderScale > minScale && nowMs - this.lastScaleChange > 2000) {
+          this.renderScale = Math.max(minScale, this.renderScale - 0.1);
           this.lastScaleChange = nowMs;
           this.goodWindows = 0;
           this.scaleSamples = [];
@@ -1006,23 +1259,30 @@ export class RoomEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = PRESETS[this.currentPreset].exposure * 0.86;
     this.materials.floorReflectionUniforms.uReflStrength.value = 0;
-    this.beams.setSteps(XR_SETTINGS.beamSteps);
-    this.beams.dustMaterial.uniforms.uPointScale.value = 3.8;
+    if (this.beams) {
+      this.beams.setSteps(XR_SETTINGS.beamSteps);
+      this.beams.dustMaterial.uniforms.uPointScale.value = 3.8;
+    }
     // Peta bayangan lebih ringan untuk XR
-    this.csm.shadowMapSize = XR_SETTINGS.shadowSize;
+    const xrShadowSize = this.lite
+      ? Math.min(XR_SETTINGS.shadowSize, QUALITY[this.resolvedQuality].shadowSize)
+      : XR_SETTINGS.shadowSize;
+    this.csm.shadowMapSize = xrShadowSize;
     for (const light of this.csm.lights) {
-      if (light.shadow.mapSize.x !== XR_SETTINGS.shadowSize) {
-        light.shadow.mapSize.set(XR_SETTINGS.shadowSize, XR_SETTINGS.shadowSize);
+      if (light.shadow.mapSize.x !== xrShadowSize) {
+        light.shadow.mapSize.set(xrShadowSize, xrShadowSize);
         if (light.shadow.map) {
           light.shadow.map.dispose();
           light.shadow.map = null;
         }
       }
     }
-    this.beams.sun.update(this.renderer, this.scene, this.sunDir);
-    this.beams.material.uniforms.uStrength.value = PRESETS[this.currentPreset].beamStrength * 0.55;
-    this.beams.dustMaterial.uniforms.uIntensity.value = 0.5;
-    this.beams.dustMaterial.uniforms.uPointScale.value = 3.0;
+    if (this.beams) {
+      this.beams.sun.update(this.renderer, this.scene, this.sunDir);
+      this.beams.material.uniforms.uStrength.value = PRESETS[this.currentPreset].beamStrength * 0.55;
+      this.beams.dustMaterial.uniforms.uIntensity.value = 0.5;
+      this.beams.dustMaterial.uniforms.uPointScale.value = 3.0;
+    }
     this.rig.updateMatrixWorld(true);
     this.emitXrState();
   }
@@ -1047,18 +1307,19 @@ export class RoomEngine {
     this.camera.quaternion.setFromEuler(this.camera.rotation);
     this.velocity.set(0, 0);
     this.renderer.shadowMap.autoUpdate = true;
-    this.renderer.toneMapping = THREE.NoToneMapping;
-    this.materials.floorReflectionUniforms.uReflStrength.value = 0.36;
-    this.renderer.setPixelRatio(1);
+    this.renderer.toneMapping = this.lite ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    this.materials.floorReflectionUniforms.uReflStrength.value = this.lite ? 0 : 0.36;
     this.applyQuality(this.qualitySetting, false);
     this.applySize();
     // Sun occluder & probe kembali ke kualitas desktop
-    this.beams.setPreset(PRESETS[this.currentPreset].beamColor, PRESETS[this.currentPreset].beamStrength);
-    this.beams.update(this.elapsed);
-    this.beams.dustMaterial.uniforms.uIntensity.value = 0.95;
-    this.beams.sun.update(this.renderer, this.scene, this.sunDir);
+    if (this.beams) {
+      this.beams.setPreset(PRESETS[this.currentPreset].beamColor, PRESETS[this.currentPreset].beamStrength);
+      this.beams.update(this.elapsed);
+      this.beams.dustMaterial.uniforms.uIntensity.value = 0.95;
+      this.beams.sun.update(this.renderer, this.scene, this.sunDir);
+    }
     this.csm.update();
-    this.refreshProbe();
+    if (!this.lite) this.refreshProbe();
     this.pipeline.setExposure(PRESETS[this.currentPreset].exposure);
     this.lastTime = 0;
     this.emitXrState();
@@ -1230,6 +1491,12 @@ export class RoomEngine {
     window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('resize', this.onResize);
     document.removeEventListener('visibilitychange', this.onVisibility);
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
+    if (this.resizeTimer !== null) window.clearTimeout(this.resizeTimer);
+    if (this.probeTimer !== null) window.clearTimeout(this.probeTimer);
+    this.resizeTimer = null;
+    this.probeTimer = null;
     if (this.renderer) {
       this.renderer.xr.removeEventListener('sessionstart', this.onXrSessionStart);
       this.renderer.xr.removeEventListener('sessionend', this.onXrSessionEnd);
@@ -1240,10 +1507,26 @@ export class RoomEngine {
     this.frameVideo = null;
     this.frameVideoCanvas = null;
     this.beams?.dispose();
+    this.beams = null;
+    if (this.csm) {
+      this.csm.remove();
+      for (const light of this.csm.lights) {
+        light.shadow.map?.dispose();
+        light.dispose();
+      }
+      this.csm.dispose();
+    }
     this.pipeline?.dispose();
     this.pmrem?.dispose();
     for (const rt of Object.values(this.envMaps)) rt?.dispose();
+    this.envMaps = {};
+    if (this.hdrs) {
+      for (const hdr of Object.values(this.hdrs)) hdr?.dispose();
+      this.hdrs = null;
+    }
+    this.envLoading.clear();
     this.probeRT?.dispose();
+    this.probeRT = null;
     this.sceneData?.dispose();
     if (this.scene) {
       this.scene.traverse((node) => {

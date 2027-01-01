@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getClockParts, pad2, type ClockTimeParts } from './clock';
+import { isLiteMode } from './lite';
 
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -47,7 +48,8 @@ export function canvasTexture(
 }
 
 export function makeGlowTexture(): THREE.CanvasTexture {
-  return canvasTexture(128, 128, (ctx, w, h) => {
+  const size = isLiteMode() ? 64 : 128;
+  return canvasTexture(size, size, (ctx, w, h) => {
     const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
     g.addColorStop(0, 'rgba(255,255,255,1)');
     g.addColorStop(0.18, 'rgba(255,240,214,0.85)');
@@ -59,7 +61,8 @@ export function makeGlowTexture(): THREE.CanvasTexture {
 }
 
 export function makeContactShadowTexture(): THREE.CanvasTexture {
-  return canvasTexture(256, 256, (ctx, w, h) => {
+  const size = isLiteMode() ? 128 : 256;
+  return canvasTexture(size, size, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
     const g = ctx.createRadialGradient(w / 2, h / 2, w * 0.04, w / 2, h / 2, w * 0.5);
     g.addColorStop(0, 'rgba(0,0,0,0.82)');
@@ -73,7 +76,11 @@ export function makeContactShadowTexture(): THREE.CanvasTexture {
 
 /** Poster sementara (atau fallback) untuk frame video sebelum video siap diputar. */
 export function makeVideoPosterTexture(): THREE.CanvasTexture {
-  return canvasTexture(1024, 576, (ctx, w, h) => {
+  const lite = isLiteMode();
+  return canvasTexture(lite ? 512 : 1024, lite ? 288 : 576, (ctx) => {
+    if (lite) ctx.scale(0.5, 0.5);
+    const w = 1024;
+    const h = 576;
     const bg = ctx.createLinearGradient(0, 0, w, h);
     bg.addColorStop(0, '#120e0c');
     bg.addColorStop(0.55, '#221812');
@@ -125,17 +132,23 @@ export function makeVideoPosterTexture(): THREE.CanvasTexture {
 
 export function makeRugTexture(): THREE.CanvasTexture {
   const rnd = mulberry32(211);
-  return canvasTexture(1024, 768, (ctx, w, h) => {
+  const lite = isLiteMode();
+  return canvasTexture(lite ? 512 : 1024, lite ? 384 : 768, (ctx) => {
+    if (lite) ctx.scale(0.5, 0.5);
+    const w = 1024;
+    const h = 768;
     ctx.fillStyle = '#c8b7a0';
     ctx.fillRect(0, 0, w, h);
 
     // tekstur tenun halus
-    for (let y = 0; y < h; y += 3) {
+    const weaveStep = lite ? 6 : 3;
+    for (let y = 0; y < h; y += weaveStep) {
       const a = 0.035 + rnd() * 0.05;
       ctx.fillStyle = `rgba(${rnd() > 0.5 ? '255,246,232' : '86,68,50'},${a})`;
       ctx.fillRect(0, y + rnd() * 2, w, 1.4);
     }
-    for (let i = 0; i < 24000; i++) {
+    const grainCount = lite ? 6000 : 24000;
+    for (let i = 0; i < grainCount; i++) {
       ctx.fillStyle = `rgba(${rnd() > 0.5 ? '255,248,236' : '76,59,43'},${rnd() * 0.06})`;
       ctx.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 3, 1);
     }
@@ -184,10 +197,15 @@ export function makeRugTexture(): THREE.CanvasTexture {
 
 export function makeStainTexture(seed = 1, variant: 'wear' | 'scuff' = 'wear'): THREE.CanvasTexture {
   const rnd = mulberry32(seed);
-  return canvasTexture(512, 512, (ctx, w, h) => {
+  const lite = isLiteMode();
+  return canvasTexture(lite ? 256 : 512, lite ? 256 : 512, (ctx) => {
+    if (lite) ctx.scale(0.5, 0.5);
+    const w = 512;
+    const h = 512;
     ctx.clearRect(0, 0, w, h);
     // Bercak pudar bertumpuk
-    for (let i = 0; i < 34; i++) {
+    const blotches = lite ? 16 : 34;
+    for (let i = 0; i < blotches; i++) {
       const x = w * (0.18 + rnd() * 0.64);
       const y = h * (0.18 + rnd() * 0.64);
       const r = 18 + rnd() * 85;
@@ -200,7 +218,7 @@ export function makeStainTexture(seed = 1, variant: 'wear' | 'scuff' = 'wear'): 
       ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
     // Goresan halus
-    const strokes = variant === 'wear' ? 46 : 22;
+    const strokes = (variant === 'wear' ? 46 : 22) / (lite ? 2 : 1);
     for (let i = 0; i < strokes; i++) {
       const x = w * (0.12 + rnd() * 0.76);
       const y = h * (0.12 + rnd() * 0.76);
@@ -227,9 +245,14 @@ export function makeStainTexture(seed = 1, variant: 'wear' | 'scuff' = 'wear'): 
 
 export function makeSmudgeTexture(seed = 7): THREE.CanvasTexture {
   const rnd = mulberry32(seed);
-  return canvasTexture(256, 384, (ctx, w, h) => {
+  const lite = isLiteMode();
+  return canvasTexture(lite ? 128 : 256, lite ? 192 : 384, (ctx) => {
+    if (lite) ctx.scale(0.5, 0.5);
+    const w = 256;
+    const h = 384;
     ctx.clearRect(0, 0, w, h);
-    for (let i = 0; i < 22; i++) {
+    const smudges = lite ? 12 : 22;
+    for (let i = 0; i < smudges; i++) {
       const x = w * (0.18 + rnd() * 0.64);
       const y = h * (0.14 + rnd() * 0.72);
       const rx = 14 + rnd() * 42;
@@ -252,8 +275,12 @@ export function makeSmudgeTexture(seed = 7): THREE.CanvasTexture {
 export type ArtKind = 'arch' | 'lines';
 
 export function makeArtTexture(kind: ArtKind): THREE.CanvasTexture {
+  const lite = isLiteMode();
   if (kind === 'arch') {
-    return canvasTexture(768, 1024, (ctx, w, h) => {
+    return canvasTexture(lite ? 384 : 768, lite ? 512 : 1024, (ctx) => {
+      if (lite) ctx.scale(0.5, 0.5);
+      const w = 768;
+      const h = 1024;
       const paper = ctx.createLinearGradient(0, 0, w, h);
       paper.addColorStop(0, '#efe5d5');
       paper.addColorStop(1, '#e3d4bd');
@@ -300,13 +327,17 @@ export function makeArtTexture(kind: ArtKind): THREE.CanvasTexture {
 
       // tekstur kertas
       const rnd = mulberry32(11);
-      for (let i = 0; i < 5200; i++) {
+      const specks = lite ? 1400 : 5200;
+      for (let i = 0; i < specks; i++) {
         ctx.fillStyle = `rgba(${rnd() > 0.5 ? '255,250,240' : '70,50,35'},${rnd() * 0.05})`;
         ctx.fillRect(rnd() * w, rnd() * h, 1.2 + rnd() * 2.2, 1.2 + rnd() * 2.2);
       }
     });
   }
-  return canvasTexture(640, 900, (ctx, w, h) => {
+  return canvasTexture(lite ? 320 : 640, lite ? 450 : 900, (ctx) => {
+    if (lite) ctx.scale(0.5, 0.5);
+    const w = 640;
+    const h = 900;
     const paper = ctx.createLinearGradient(0, 0, 0, h);
     paper.addColorStop(0, '#eee5d7');
     paper.addColorStop(1, '#e6dac7');
@@ -345,7 +376,8 @@ export function makeArtTexture(kind: ArtKind): THREE.CanvasTexture {
     ctx.fill();
 
     const rnd = mulberry32(23);
-    for (let i = 0; i < 3600; i++) {
+    const specks = lite ? 1000 : 3600;
+    for (let i = 0; i < specks; i++) {
       ctx.fillStyle = `rgba(${rnd() > 0.5 ? '255,250,240' : '60,44,32'},${rnd() * 0.055})`;
       ctx.fillRect(rnd() * w, rnd() * h, 1.2 + rnd() * 2, 1.2 + rnd() * 2);
     }
@@ -360,8 +392,11 @@ export interface DynamicScreen {
 
 /** Layar monitor dinamis: jam, detik, tanggal, sapaan, dan kartu preset. */
 export function createDynamicScreen(): DynamicScreen {
-  const W = 1024;
-  const H = 576;
+  const lite = isLiteMode();
+  const W = lite ? 512 : 1024;
+  const H = lite ? 288 : 576;
+  const scaleX = W / 1024;
+  const scaleY = H / 576;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -369,15 +404,16 @@ export function createDynamicScreen(): DynamicScreen {
   if (!ctx) throw new Error('Canvas 2D tidak tersedia');
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.anisotropy = lite ? 2 : 8;
+  texture.minFilter = lite ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = true;
+  texture.generateMipmaps = !lite;
 
   const draw = (now: Date, presetLabel: string): ClockTimeParts => {
     const parts = getClockParts(now);
-    const w = W;
-    const h = H;
+    const w = 1024;
+    const h = 576;
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
 
     // Latar gelap hangat supaya teks jam kontras dan terbaca dari jarak jauh.
     const bg = ctx.createLinearGradient(0, 0, w, h);
@@ -470,7 +506,11 @@ export function createDynamicScreen(): DynamicScreen {
 
 export function makeOutsideTexture(): THREE.CanvasTexture {
   const rnd = mulberry32(31);
-  return canvasTexture(1536, 1024, (ctx, w, h) => {
+  const lite = isLiteMode();
+  return canvasTexture(lite ? 768 : 1536, lite ? 512 : 1024, (ctx) => {
+    if (lite) ctx.scale(0.5, 0.5);
+    const w = 1536;
+    const h = 1024;
     // langit
     const sky = ctx.createLinearGradient(0, 0, 0, h);
     sky.addColorStop(0, '#b8cfdd');
@@ -490,16 +530,27 @@ export function makeOutsideTexture(): THREE.CanvasTexture {
     ctx.fillStyle = sun;
     ctx.fillRect(0, 0, w, h);
 
-    // awan tipis
-    ctx.save();
-    ctx.filter = 'blur(26px)';
-    for (let i = 0; i < 7; i++) {
-      ctx.fillStyle = `rgba(255,247,235,${0.12 + rnd() * 0.14})`;
+    // awan tipis: gradien radial lembut (tanpa ctx.filter blur yang lambat di Android)
+    const cloudCount = lite ? 5 : 7;
+    for (let i = 0; i < cloudCount; i++) {
+      const cx = w * (0.1 + rnd() * 0.85);
+      const cy = h * (0.12 + rnd() * 0.32);
+      const rx = 180 + rnd() * 220;
+      const ry = 34 + rnd() * 38;
+      const alpha = 0.16 + rnd() * 0.18;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(1, ry / rx);
+      const cloud = ctx.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx);
+      cloud.addColorStop(0, `rgba(255,247,235,${alpha})`);
+      cloud.addColorStop(0.55, `rgba(255,247,235,${alpha * 0.45})`);
+      cloud.addColorStop(1, 'rgba(255,247,235,0)');
+      ctx.fillStyle = cloud;
       ctx.beginPath();
-      ctx.ellipse(w * (0.1 + rnd() * 0.85), h * (0.12 + rnd() * 0.32), 140 + rnd() * 180, 20 + rnd() * 28, -0.08, 0, Math.PI * 2);
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
-    ctx.restore();
 
     // perbukitan jauh
     ctx.fillStyle = 'rgba(150,147,136,0.62)';
@@ -514,14 +565,13 @@ export function makeOutsideTexture(): THREE.CanvasTexture {
     ctx.closePath();
     ctx.fill();
 
-    // silhouette kota
-    ctx.save();
-    ctx.filter = 'blur(3px)';
+    // silhouette kota (tanpa blur filter)
     ctx.fillStyle = 'rgba(122,111,99,0.82)';
     let x = -20;
     while (x < w) {
       const bw = 46 + rnd() * 88;
       const bh = 70 + rnd() * 190;
+      ctx.fillStyle = 'rgba(122,111,99,0.82)';
       ctx.fillRect(x, h * 0.8 - bh, bw, bh + 210);
       ctx.fillStyle = 'rgba(142,128,112,0.55)';
       for (let wy = h * 0.8 - bh + 18; wy < h * 0.8 - 10; wy += 26) {
@@ -529,26 +579,28 @@ export function makeOutsideTexture(): THREE.CanvasTexture {
           if (rnd() > 0.45) ctx.fillRect(wx, wy, 8, 11);
         }
       }
-      ctx.fillStyle = 'rgba(122,111,99,0.82)';
       x += bw + 16 + rnd() * 40;
     }
-    ctx.restore();
 
-    // pepohonan
-    ctx.save();
-    ctx.filter = 'blur(5px)';
-    for (let i = 0; i < 18; i++) {
+    // pepohonan: gumpalan gradien radial lembut
+    const treeCount = lite ? 12 : 18;
+    for (let i = 0; i < treeCount; i++) {
       const tx = rnd() * w;
       const ty = h * (0.81 + rnd() * 0.07);
       const r = 30 + rnd() * 54;
-      ctx.fillStyle = `rgba(${62 + rnd() * 22},${74 + rnd() * 20},${48 + rnd() * 14},${0.7 + rnd() * 0.22})`;
+      const cr = 62 + rnd() * 22;
+      const cg = 74 + rnd() * 20;
+      const cb = 48 + rnd() * 14;
+      const alpha = 0.8 + rnd() * 0.16;
+      const foliage = ctx.createRadialGradient(tx, ty - r * 0.5, r * 0.15, tx, ty - r * 0.4, r * 1.9);
+      foliage.addColorStop(0, `rgba(${cr},${cg},${cb},${alpha})`);
+      foliage.addColorStop(0.62, `rgba(${cr},${cg},${cb},${alpha * 0.72})`);
+      foliage.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+      ctx.fillStyle = foliage;
       ctx.beginPath();
-      ctx.arc(tx, ty - r * 0.6, r, 0, Math.PI * 2);
-      ctx.arc(tx - r * 0.5, ty - r * 0.1, r * 0.7, 0, Math.PI * 2);
-      ctx.arc(tx + r * 0.55, ty - r * 0.15, r * 0.78, 0, Math.PI * 2);
+      ctx.arc(tx, ty - r * 0.4, r * 1.9, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.restore();
 
     // kabut bawah
     const haze = ctx.createLinearGradient(0, h * 0.64, 0, h);

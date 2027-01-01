@@ -256,15 +256,16 @@ test.describe('Ruang Kerja — desktop', () => {
   test('drag kanvas mengubah arah pandang dan joystick kiri bawah menggerakkan pemain', async ({ page }) => {
     const start = await waitReady(page);
 
-    // Drag ke kiri → yaw bertambah
+    // Natural/inverse: drag ke kiri (dx<0) → pandangan bergerak ke kanan (yaw berkurang),
+    // drag ke bawah (dy>0) → pandangan bergerak ke atas (pitch bertambah).
     await page.mouse.move(760, 380);
     await page.mouse.down();
     await page.mouse.move(580, 420, { steps: 12 });
     await page.mouse.up();
     await page.waitForTimeout(200);
     const looked = await getState(page);
-    expect(Math.abs(looked.yaw - start.yaw)).toBeGreaterThan(0.25);
-    expect(Math.abs(looked.pitch - start.pitch)).toBeGreaterThan(0.03);
+    expect(start.yaw - looked.yaw).toBeGreaterThan(0.25);
+    expect(looked.pitch - start.pitch).toBeGreaterThan(0.03);
 
     // Recenter via keyboard, lalu uji joystick
     await page.keyboard.press('r');
@@ -302,6 +303,10 @@ test.describe('Ruang Kerja — desktop', () => {
     await panel.locator('button', { hasText: 'Tinggi' }).click();
     await expect.poll(async () => (await getState(page)).quality, { timeout: 10_000 }).toBe('high');
     expect((await getState(page)).resolvedQuality).toBe('high');
+
+    await panel.locator('button', { hasText: 'Hemat' }).click();
+    await expect.poll(async () => (await getState(page)).quality, { timeout: 10_000 }).toBe('hemat');
+    expect((await getState(page)).resolvedQuality).toBe('hemat');
 
     await panel.locator('button', { hasText: 'Seimbang' }).click();
     await expect.poll(async () => (await getState(page)).quality, { timeout: 10_000 }).toBe('balanced');
@@ -874,6 +879,30 @@ test.describe('Ruang Kerja — mobile', () => {
     await page.waitForTimeout(200);
     const moved = await getState(page);
     expect(Math.hypot(moved.x - start.x, moved.z - start.z)).toBeGreaterThan(0.3);
+    expect(log.failed).toEqual([]);
+    expect(log.errors).toEqual([]);
+    await context.close();
+  });
+
+  test('ponsel otomatis memakai mode hemat dan memuat aset ringan', async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+      userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+    });
+    const page = await context.newPage();
+    const log = trackErrors(page);
+    const hematRequests: string[] = [];
+    page.on('response', (res) => {
+      if (res.url().includes('/assets/hemat/')) hematRequests.push(res.url());
+    });
+    const state = await waitReady(page, '/?test=1');
+    expect(state.quality).toBe('auto');
+    expect(state.resolvedQuality).toBe('hemat');
+    expect(hematRequests.length).toBeGreaterThan(5);
+    await expect(page.locator('.room-caption')).toBeHidden();
     expect(log.failed).toEqual([]);
     expect(log.errors).toEqual([]);
     await context.close();

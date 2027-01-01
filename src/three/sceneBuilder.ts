@@ -15,6 +15,7 @@ import {
   mulberry32,
 } from './procedural';
 import { applyBoxUV, applyPlanarUV, normalizeObject } from './utils';
+import { isLiteMode, surfaceMaterial } from './lite';
 
 export interface WallClockController {
   setTime(now: Date): void;
@@ -162,8 +163,9 @@ function createWallClock(wrapper: THREE.Object3D): WallClockController | null {
 }
 
 export function buildScene({ scene, bundle, materials }: BuildSceneOptions): BuiltScene {
-  RectAreaLightUniformsLib.init();
-  const anisotropy = 8;
+  const lite = isLiteMode();
+  if (!lite) RectAreaLightUniformsLib.init();
+  const anisotropy = lite ? 2 : 8;
   const reflectionHidden: THREE.Object3D[] = [];
   const glassMeshes: THREE.Mesh[] = [];
   const coveMeshes: THREE.Object3D[] = [];
@@ -430,7 +432,7 @@ export function buildScene({ scene, bundle, materials }: BuildSceneOptions): Bui
 
   const lampSteel = materials.get('steel_graphite') as THREE.Material;
   const lampBrass = materials.get('brass') as THREE.Material;
-  const shadeOuterMat = new THREE.MeshPhysicalMaterial({
+  const shadeOuterMat = surfaceMaterial({
     name: 'LampShade_terracotta',
     color: 0xa65434,
     roughness: 0.46,
@@ -575,12 +577,14 @@ export function buildScene({ scene, bundle, materials }: BuildSceneOptions): Bui
   const windowLight = new THREE.RectAreaLight(0xffd7ae, 3.1, 3.0, 2.25);
   windowLight.position.set(-3.9, 1.55, -0.7);
   windowLight.lookAt(0, 1.35, -0.7);
-  scene.add(windowLight);
-
   const ceilingFill = new THREE.RectAreaLight(0xffe6c9, 1.4, 4.6, 3.2);
   ceilingFill.position.set(0.2, 2.86, 0.1);
   ceilingFill.lookAt(0.2, 0, 0.1);
-  scene.add(ceilingFill);
+  // RectAreaLight (LTC) sangat mahal di GPU mobile; mode hemat mengandalkan IBL + lampu titik.
+  if (!lite) {
+    scene.add(windowLight);
+    scene.add(ceilingFill);
+  }
 
   const ambient = new THREE.AmbientLight(0xfff0dd, 0.2);
   scene.add(ambient);
@@ -736,17 +740,17 @@ export function buildScene({ scene, bundle, materials }: BuildSceneOptions): Bui
   // ============================================================
   {
     const ceramicMats = [
-      new THREE.MeshPhysicalMaterial({ name: 'Ceramic_cream', color: 0xd9c8b0, roughness: 0.5, clearcoat: 0.36, clearcoatRoughness: 0.32, envMapIntensity: 0.85 }),
-      new THREE.MeshPhysicalMaterial({ name: 'Ceramic_terracotta', color: 0xa85f3f, roughness: 0.6, clearcoat: 0.2, clearcoatRoughness: 0.42, envMapIntensity: 0.75 }),
-      new THREE.MeshPhysicalMaterial({ name: 'Ceramic_charcoal', color: 0x38332e, roughness: 0.46, clearcoat: 0.42, clearcoatRoughness: 0.28, envMapIntensity: 0.95 }),
-      new THREE.MeshPhysicalMaterial({ name: 'Ceramic_ochre', color: 0xbf8b56, roughness: 0.54, clearcoat: 0.24, envMapIntensity: 0.8 }),
+      surfaceMaterial({ name: 'Ceramic_cream', color: 0xd9c8b0, roughness: 0.5, clearcoat: 0.36, clearcoatRoughness: 0.32, envMapIntensity: 0.85 }),
+      surfaceMaterial({ name: 'Ceramic_terracotta', color: 0xa85f3f, roughness: 0.6, clearcoat: 0.2, clearcoatRoughness: 0.42, envMapIntensity: 0.75 }),
+      surfaceMaterial({ name: 'Ceramic_charcoal', color: 0x38332e, roughness: 0.46, clearcoat: 0.42, clearcoatRoughness: 0.28, envMapIntensity: 0.95 }),
+      surfaceMaterial({ name: 'Ceramic_ochre', color: 0xbf8b56, roughness: 0.54, clearcoat: 0.24, envMapIntensity: 0.8 }),
     ];
     const bookMats = [0x7c4c35, 0xcdbb9f, 0x3b4640, 0x9b7757, 0x5c4638, 0xdcd0bb].map(
       (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.86, metalness: 0.0, envMapIntensity: 0.45 }),
     );
     const pagesMat = new THREE.MeshStandardMaterial({ name: 'Book_pages', color: 0xe8decc, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.35 });
     const stemMat = new THREE.MeshStandardMaterial({ name: 'Dried_stems', color: 0x876847, roughness: 0.88, metalness: 0.0, envMapIntensity: 0.35 });
-    const plumeMat = new THREE.MeshPhysicalMaterial({
+    const plumeMat = surfaceMaterial({
       name: 'Dried_plumes',
       color: 0xd9c3a4,
       roughness: 0.82,
@@ -1244,9 +1248,9 @@ export function buildScene({ scene, bundle, materials }: BuildSceneOptions): Bui
     windowLight.color.set(preset.windowLightColor);
     windowLight.intensity = preset.windowLightIntensity;
     ceilingFill.intensity = 0.35 + preset.fillIntensity * 3.0;
-    hemisphere.intensity = 0.32 + preset.fillIntensity * 1.1;
+    hemisphere.intensity = lite ? 0.46 + preset.fillIntensity * 1.5 : 0.32 + preset.fillIntensity * 1.1;
     ambient.color.set(preset.ambientColor);
-    ambient.intensity = preset.ambientIntensity + 0.06;
+    ambient.intensity = lite ? preset.ambientIntensity + 0.18 : preset.ambientIntensity + 0.06;
     pendantLight.intensity = preset.pendantIntensity;
     deskLampLight.intensity = preset.deskLampIntensity * 0.65;
     deskLampSpot.color.set('#ffd0a0');

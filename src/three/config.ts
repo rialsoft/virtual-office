@@ -1,6 +1,6 @@
 export type PresetId = 'morning' | 'midday' | 'golden';
-export type QualityId = 'auto' | 'high' | 'balanced';
-export type ResolvedQuality = 'high' | 'balanced';
+export type QualityId = 'auto' | 'high' | 'balanced' | 'hemat';
+export type ResolvedQuality = 'high' | 'balanced' | 'hemat';
 
 export interface LightPreset {
   id: PresetId;
@@ -123,9 +123,14 @@ export interface QualitySettings {
   bloom: boolean;
   bloomScale: number;
   shadowSize: number;
+  cascades: number;
   beamSteps: number;
   dustCount: number;
+  beams: boolean;
   maxDpr: number;
+  maxFps: number;
+  /** Mode hemat: tanpa pipeline pasca-proses, material ringan, tekstur ringan. */
+  lite: boolean;
 }
 
 export const QUALITY: Record<ResolvedQuality, QualitySettings> = {
@@ -139,9 +144,13 @@ export const QUALITY: Record<ResolvedQuality, QualitySettings> = {
     bloom: true,
     bloomScale: 0.5,
     shadowSize: 2048,
+    cascades: 3,
     beamSteps: 26,
     dustCount: 420,
+    beams: true,
     maxDpr: 2,
+    maxFps: 0,
+    lite: false,
   },
   balanced: {
     pixelCap: 1.5,
@@ -153,9 +162,31 @@ export const QUALITY: Record<ResolvedQuality, QualitySettings> = {
     bloom: true,
     bloomScale: 0.5,
     shadowSize: 1024,
+    cascades: 3,
     beamSteps: 16,
     dustCount: 260,
+    beams: true,
     maxDpr: 1.5,
+    maxFps: 0,
+    lite: false,
+  },
+  hemat: {
+    pixelCap: 1,
+    msaa: 0,
+    ao: false,
+    aoScale: 0.5,
+    planar: false,
+    planarScale: 0.4,
+    bloom: false,
+    bloomScale: 0.5,
+    shadowSize: 512,
+    cascades: 1,
+    beamSteps: 0,
+    dustCount: 0,
+    beams: false,
+    maxDpr: 1,
+    maxFps: 30,
+    lite: true,
   },
 };
 
@@ -236,6 +267,37 @@ export const ASSET_MANIFEST = {
   },
 } as const;
 
+/**
+ * Varian aset ringan untuk mode "hemat" (dibuat oleh scripts/build-hemat-assets.mjs).
+ * Tekstur GLB & PBR diperkecil (512/1024) agar memori GPU ponsel tidak meledak.
+ */
+export const HEMAT_ASSET_MANIFEST = {
+  office: ASSET_MANIFEST.office,
+  scanned: {
+    armchair: '/assets/hemat/models/armchair.glb',
+    ceilingLamp: '/assets/hemat/models/ceiling-lamp.glb',
+    monstera: '/assets/hemat/models/plant-monstera.glb',
+    succulent: '/assets/hemat/models/plant-succulent.glb',
+    clock: '/assets/hemat/models/wall-clock.glb',
+    credenza: '/assets/hemat/models/credenza.glb',
+    shelves: '/assets/hemat/models/shelves.glb',
+  },
+  textures: {
+    floor: { diff: '/assets/hemat/textures/herringbone_parquet/diff.webp', nor: '/assets/hemat/textures/herringbone_parquet/nor.webp', arm: '/assets/hemat/textures/herringbone_parquet/arm.webp' },
+    wall: { diff: '/assets/hemat/textures/beige_wall_001/diff.webp', nor: '/assets/hemat/textures/beige_wall_001/nor.webp', arm: '/assets/hemat/textures/beige_wall_001/arm.webp' },
+    oak: { diff: '/assets/hemat/textures/white_oak_veneer/diff.webp', nor: '/assets/hemat/textures/white_oak_veneer/nor.webp', arm: '/assets/hemat/textures/white_oak_veneer/arm.webp' },
+    linen: { diff: '/assets/hemat/textures/rough_linen/diff.webp', nor: '/assets/hemat/textures/rough_linen/nor.webp', arm: '/assets/hemat/textures/rough_linen/arm.webp' },
+  },
+} as const;
+
+export const QUALITY_LABELS: Record<QualityId, string> = {
+  auto: 'Otomatis',
+  high: 'Tinggi',
+  balanced: 'Seimbang',
+  hemat: 'Hemat',
+};
+
 export const PRESET_STORAGE_KEY = 'ruang-kerja:preset';
 export const QUALITY_STORAGE_KEY = 'ruang-kerja:quality';
+export const QUALITY_POLICY_KEY = 'ruang-kerja:quality-policy';
 export const AUDIO_STORAGE_KEY = 'ruang-kerja:audio';

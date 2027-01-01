@@ -41,17 +41,31 @@ export interface FrameVideoHandle {
  * (atau bisu jika pengguna mematikannya); bila browser menolak audio, video tetap diputar
  * dalam keadaan bisu dan status `audioBlocked` dilaporkan ke UI.
  */
-export function createFrameVideo(source = '/videos/frame-video.mp4'): FrameVideoHandle {
+export function createFrameVideo(
+  source = '/videos/frame-video.mp4',
+  options: { lazy?: boolean } = {},
+): FrameVideoHandle {
+  const lazy = options.lazy ?? false;
   const fallback = makeVideoPosterTexture();
 
   const video = document.createElement('video');
-  video.src = source;
+  let sourceAttached = false;
+  const attachSource = (): void => {
+    if (sourceAttached || disposed) return;
+    sourceAttached = true;
+    video.src = source;
+    try {
+      video.load();
+    } catch {
+      /* noop */
+    }
+  };
   video.crossOrigin = 'anonymous';
   video.muted = true;
   video.defaultMuted = true;
   video.loop = true;
   video.playsInline = true;
-  video.preload = 'auto';
+  video.preload = lazy ? 'none' : 'auto';
   video.setAttribute('playsinline', '');
   video.setAttribute('muted', '');
   video.setAttribute('aria-hidden', 'true');
@@ -149,14 +163,8 @@ export function createFrameVideo(source = '/videos/frame-video.mp4'): FrameVideo
   video.addEventListener('error', onError);
   document.addEventListener('visibilitychange', onVisibility);
 
-  if (video.readyState >= 2) useVideoTexture();
-  else {
-    try {
-      video.load();
-    } catch {
-      /* noop */
-    }
-  }
+  if (!lazy) attachSource();
+  if (!lazy && video.readyState >= 2) useVideoTexture();
 
   return {
     material,
@@ -167,6 +175,7 @@ export function createFrameVideo(source = '/videos/frame-video.mp4'): FrameVideo
       const volume = Math.max(0, Math.min(1, options.volume ?? 0.85));
       started = true;
       audioBlocked = false;
+      attachSource();
       video.volume = volume;
       video.muted = !withAudio;
       try {
@@ -181,6 +190,7 @@ export function createFrameVideo(source = '/videos/frame-video.mp4'): FrameVideo
       if (disposed || failed) return;
       video.muted = muted;
       if (!muted) {
+        attachSource();
         audioBlocked = false;
         if (!started) {
           started = true;

@@ -24,10 +24,13 @@ const qualityOptions: Array<{ id: QualityId; label: string }> = [
   { id: 'auto', label: 'Otomatis' },
   { id: 'high', label: 'Tinggi' },
   { id: 'balanced', label: 'Seimbang' },
+  { id: 'hemat', label: 'Hemat' },
 ];
 
 const activePreset = computed(() => PRESETS[props.preset]);
-const resolvedLabel = computed(() => (props.resolvedQuality === 'high' ? 'Tinggi' : 'Seimbang'));
+const resolvedLabel = computed(() =>
+  props.resolvedQuality === 'high' ? 'Tinggi' : props.resolvedQuality === 'balanced' ? 'Seimbang' : 'Hemat',
+);
 </script>
 
 <template>
@@ -85,7 +88,7 @@ const resolvedLabel = computed(() => (props.resolvedQuality === 'high' ? 'Tinggi
           <span>Kualitas grafis</span>
           <span class="section-meta">{{ resolvedLabel }} · {{ fps > 0 ? `${fps} fps` : '—' }}</span>
         </div>
-        <div class="segmented" role="group" aria-label="Kualitas grafis">
+        <div class="segmented four" role="group" aria-label="Kualitas grafis">
           <button
             v-for="opt in qualityOptions"
             :key="opt.id"
@@ -100,8 +103,8 @@ const resolvedLabel = computed(() => (props.resolvedQuality === 'high' ? 'Tinggi
           </button>
         </div>
         <p class="section-note">
-          Otomatis memilih profil sesuai perangkat dan menyesuaikan resolusi bila perlu. Di mode VR, pipeline
-          beralih ke jalur stereo-safe.
+          Otomatis memilih <strong>Hemat</strong> untuk ponsel agar tidak berat, dan menyesuaikan resolusi bila perlu.
+          Hemat mematikan efek pasca-proses &amp; bayangan berlapis. Di mode VR, pipeline beralih ke jalur stereo-safe.
         </p>
       </div>
 
@@ -240,6 +243,9 @@ const resolvedLabel = computed(() => (props.resolvedQuality === 'high' ? 'Tinggi
   border-radius: 13px;
   background: rgba(40, 31, 23, 0.075);
   border: 1px solid rgba(38, 30, 22, 0.06);
+}
+.segmented.four {
+  grid-template-columns: repeat(4, 1fr);
 }
 .seg-btn {
   display: inline-flex;

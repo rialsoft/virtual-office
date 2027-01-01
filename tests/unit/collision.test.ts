@@ -105,11 +105,27 @@ describe('konfigurasi preset & kualitas', () => {
   });
   it('profil kualitas punya MSAA dan skala valid', () => {
     for (const q of Object.values(QUALITY)) {
-      expect(q.msaa).toBeGreaterThanOrEqual(2);
+      expect(q.msaa).toBeGreaterThanOrEqual(0);
       expect(q.aoScale).toBeGreaterThan(0.2);
       expect(q.planarScale).toBeGreaterThan(0.2);
       expect(q.bloomScale).toBeGreaterThan(0.2);
       expect(q.maxDpr).toBeGreaterThanOrEqual(1);
+      expect(q.cascades).toBeGreaterThanOrEqual(1);
     }
+    expect(QUALITY.high.msaa).toBeGreaterThanOrEqual(2);
+    expect(QUALITY.balanced.msaa).toBeGreaterThanOrEqual(2);
+  });
+  it('profil hemat mematikan efek berat untuk ponsel', () => {
+    const q = QUALITY.hemat;
+    expect(q.lite).toBe(true);
+    expect(q.msaa).toBe(0);
+    expect(q.ao).toBe(false);
+    expect(q.planar).toBe(false);
+    expect(q.bloom).toBe(false);
+    expect(q.beams).toBe(false);
+    expect(q.dustCount).toBe(0);
+    expect(q.cascades).toBe(1);
+    expect(q.maxFps).toBeGreaterThan(0);
+    expect(q.maxDpr).toBeLessThanOrEqual(1);
   });
 });

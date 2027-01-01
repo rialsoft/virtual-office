@@ -18,7 +18,7 @@ Ruang kantor minimalis bergaya Japandi yang bisa dijelajahi langsung di peramban
 - **Jam dinding & layar komputer hidup** — keduanya mengikuti waktu lokal perangkat dari satu sumber yang sama: jarum jam/menit/detik jam dinding bergerak kontinu, layar menampilkan `HH:mm:ss`, tanggal Indonesia, sapaan waktu, dan kartu **CAHAYA** yang mengikuti preset.
 - **Pipeline HDR desktop**: target linear HalfFloat + MSAA, SSAO multi-radius + cavity, refleksi planar, selective bloom + halation, satu tone-map ACES, sRGB, dan dither.
 - **Jalur VR stereo-safe**: tanpa composer layar penuh; memakai WebXR, IBL PMREM, CSM, material fisik, halo mesh, decal kontak, dan ray-marched volumetric beams yang tetap bekerja di kedua mata.
-- **Kualitas otomatis / tinggi / seimbang** dengan adaptasi resolusi berbasis frame time.
+- **Kualitas otomatis / tinggi / seimbang / hemat** dengan adaptasi resolusi berbasis frame time. Ponsel otomatis memakai mode **Hemat** (tanpa pasca-proses, 1 cascade bayangan 512, tanpa berkas cahaya volumetrik, tekstur ringan, 30 fps) agar tidak panas/berat.
 - **UI aksesibel & responsif**: bahasa Indonesia, dukungan `prefers-reduced-motion`, tombol ≥ 40 px, panel pengaturan, dialog bantuan & kredit, toast status.
 
 > **Catatan ray tracing:** WebXR/WebGL di peramban tidak menyediakan akses hardware ray tracing. Efek “ray-traced” di proyek ini adalah **ray-marched volumetric light** dengan oklusi depth map matahari, **refleksi planar** dari kamera cermin, serta **reflection probe PMREM** — semuanya real-time.
@@ -31,6 +31,7 @@ Prasyarat: Node.js ≥ 22 dan npm.
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # type-check (vue-tsc) + build produksi ke dist/
+npm run assets:hemat # membuat ulang varian aset ringan (public/assets/hemat)
 npm run preview    # menyajikan dist/ di http://localhost:4173
 ```
 
@@ -41,7 +42,7 @@ Jangan membuka `dist/index.html` lewat `file://` — modul ES, GLB, dan WebXR me
 | Parameter | Nilai | Fungsi |
 | --- | --- | --- |
 | `preset` | `pagi` / `siang` / `sore` (atau `morning`/`midday`/`golden`) | Memaksa preset cahaya awal |
-| `quality` | `auto` / `tinggi` / `seimbang` | Memaksa profil kualitas |
+| `quality` | `auto` / `tinggi` / `seimbang` / `hemat` | Memaksa profil kualitas |
 | `fixed=1` | — | Mematikan adaptasi resolusi otomatis (untuk pengujian/screenshot) |
 | `test=1` atau `debug=1` | — | Mengekspos `window.__ROOM_DEBUG__` untuk pengujian otomatis |
 

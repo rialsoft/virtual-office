@@ -10,6 +10,7 @@ import {
   AUDIO_STORAGE_KEY,
   PRESETS,
   PRESET_STORAGE_KEY,
+  QUALITY_POLICY_KEY,
   QUALITY_STORAGE_KEY,
   ROOM,
   type PresetId,
@@ -75,14 +76,25 @@ function readInitialSettings(): { preset: PresetId; quality: QualityId; adaptive
     siang: 'midday',
     midday: 'midday',
   };
-  const qMap: Record<string, QualityId> = { auto: 'auto', otomatis: 'auto', high: 'high', tinggi: 'high', balanced: 'balanced', seimbang: 'balanced' };
+  const qMap: Record<string, QualityId> = { auto: 'auto', otomatis: 'auto', high: 'high', tinggi: 'high', balanced: 'balanced', seimbang: 'balanced', hemat: 'hemat', low: 'hemat', lowpower: 'hemat' };
   let p: PresetId = ROOM.defaultPreset;
   let q: QualityId = ROOM.defaultQuality;
   try {
     const storedP = window.localStorage.getItem(PRESET_STORAGE_KEY);
     const storedQ = window.localStorage.getItem(QUALITY_STORAGE_KEY);
+    const policyVersion = window.localStorage.getItem(QUALITY_POLICY_KEY);
     if (storedP && storedP in PRESETS) p = storedP as PresetId;
-    if (storedQ && ['auto', 'high', 'balanced'].includes(storedQ)) q = storedQ as QualityId;
+    if (storedQ && ['auto', 'high', 'balanced', 'hemat'].includes(storedQ)) q = storedQ as QualityId;
+    const mobileLike =
+      (window.matchMedia?.('(pointer: coarse)').matches ?? false) ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+      Math.min(window.innerWidth, window.innerHeight) < 720;
+    if (mobileLike && policyVersion === null) {
+      // Migrasi sekali: ponsel yang sebelumnya tersimpan "seimbang/tinggi" dialihkan ke otomatis (hemat).
+      q = 'auto';
+      window.localStorage.setItem(QUALITY_STORAGE_KEY, 'auto');
+      window.localStorage.setItem(QUALITY_POLICY_KEY, '1');
+    }
   } catch {
     /* penyimpanan lokal mungkin diblokir */
   }
@@ -170,6 +182,11 @@ async function boot(): Promise<void> {
       stats.pixelRatio = s.pixelRatio;
       stats.renderScale = s.renderScale;
     },
+    onContextLost: (message) => {
+      errorMessage.value = message;
+      phase.value = 'error';
+      engine?.setKeyboardEnabled(false);
+    },
   });
 
   if (debug) {
@@ -232,7 +249,7 @@ function selectQuality(q: QualityId): void {
   engine.setQuality(q);
   quality.value = q;
   persistSetting(QUALITY_STORAGE_KEY, q);
-  const labels: Record<QualityId, string> = { auto: 'Otomatis', high: 'Tinggi', balanced: 'Seimbang' };
+  const labels: Record<QualityId, string> = { auto: 'Otomatis', high: 'Tinggi', balanced: 'Seimbang', hemat: 'Hemat' };
   showToast(`Kualitas grafis: ${labels[q]}`);
 }
 
@@ -407,7 +424,7 @@ onBeforeUnmount(() => {
         <span class="room-caption-dot" />
         <span>Kantor Japandi 8 × 5,6 m</span>
         <span class="room-caption-dot" />
-        <span>{{ stats.resolvedQuality === 'high' ? 'HDR · Tinggi' : 'HDR · Seimbang' }}</span>
+        <span>{{ stats.resolvedQuality === 'high' ? 'HDR · Tinggi' : stats.resolvedQuality === 'balanced' ? 'HDR · Seimbang' : 'Hemat' }}</span>
       </div>
 
       <SettingsPanel

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { ASSET_MANIFEST, PRESETS, type PresetId } from './config';
+import { ASSET_MANIFEST, HEMAT_ASSET_MANIFEST, PRESETS, type PresetId } from './config';
 import type { PBRTextureSet, TextureSets } from './materials';
 
 export type ScannedKey = keyof typeof ASSET_MANIFEST.scanned;
@@ -21,7 +21,8 @@ export interface AssetBundle {
   office: GLTF;
   scanned: ScannedBundle;
   textures: TextureSets;
-  hdrs: Record<PresetId, THREE.DataTexture>;
+  /** Di mode hemat hanya preset awal yang dimuat; sisanya dimuat saat preset dipilih. */
+  hdrs: Partial<Record<PresetId, THREE.DataTexture>>;
 }
 
 export type ProgressFn = (fraction: number, label: string) => void;
@@ -46,7 +47,15 @@ const SCANNED_WEIGHTS: Record<ScannedKey, number> = {
   shelves: 0.5,
 };
 
-export async function loadAssets(onProgress: ProgressFn): Promise<AssetBundle> {
+export interface LoadAssetsOptions {
+  /** Muat varian aset ringan (tekstur lebih kecil) untuk mode hemat. */
+  lite?: boolean;
+  /** Preset awal yang HDR-nya perlu dimuat. Di mode hemat HDR lain dimuat on-demand. */
+  initialPreset?: PresetId;
+}
+
+export async function loadAssets(onProgress: ProgressFn, options: LoadAssetsOptions = {}): Promise<AssetBundle> {
+  const manifest = options.lite ? HEMAT_ASSET_MANIFEST : ASSET_MANIFEST;
   const gltfLoader = new GLTFLoader();
   gltfLoader.setMeshoptDecoder(MeshoptDecoder);
   const texLoader = new THREE.TextureLoader();
@@ -59,13 +68,13 @@ export async function loadAssets(onProgress: ProgressFn): Promise<AssetBundle> {
   }
 
   const tasks: Task[] = [];
-  tasks.push({ weight: 5, label: 'Membangun arsitektur ruang', run: () => gltfLoader.loadAsync(ASSET_MANIFEST.office) });
+  tasks.push({ weight: 5, label: 'Membangun arsitektur ruang', run: () => gltfLoader.loadAsync(manifest.office) });
 
-  (Object.keys(ASSET_MANIFEST.scanned) as ScannedKey[]).forEach((key) => {
+  (Object.keys(manifest.scanned) as ScannedKey[]).forEach((key) => {
     tasks.push({
       weight: SCANNED_WEIGHTS[key],
       label: SCANNED_LABELS[key],
-      run: () => gltfLoader.loadAsync(ASSET_MANIFEST.scanned[key]),
+      run: () => gltfLoader.loadAsync(manifest.scanned[key]),
     });
   });
 
@@ -80,7 +89,7 @@ export async function loadAssets(onProgress: ProgressFn): Promise<AssetBundle> {
       weight: 1.1,
       label: def.label,
       run: async () => {
-        const paths = ASSET_MANIFEST.textures[def.key];
+        const paths = manifest.textures[def.key];
         const [diff, nor, arm] = await Promise.all([
           texLoader.loadAsync(paths.diff),
           texLoader.loadAsync(paths.nor),
@@ -91,7 +100,10 @@ export async function loadAssets(onProgress: ProgressFn): Promise<AssetBundle> {
     });
   }
 
-  (Object.keys(PRESETS) as PresetId[]).forEach((id) => {
+  const hdrIds = (Object.keys(PRESETS) as PresetId[]).filter(
+    (id) => !options.lite || !options.initialPreset || id === options.initialPreset,
+  );
+  hdrIds.forEach((id) => {
     tasks.push({
       weight: 1.2,
       label: 'Menyiapkan langit HDR',
@@ -125,15 +137,15 @@ export async function loadAssets(onProgress: ProgressFn): Promise<AssetBundle> {
   let idx = 0;
   const office = results[idx++] as GLTF;
   const scanned = {} as ScannedBundle;
-  for (const key of Object.keys(ASSET_MANIFEST.scanned) as ScannedKey[]) {
+  for (const key of Object.keys(manifest.scanned) as ScannedKey[]) {
     scanned[key] = results[idx++] as GLTF;
   }
   const textures = {} as TextureSets;
   for (const def of textureSetDefs) {
     textures[def.key] = results[idx++] as PBRTextureSet;
   }
-  const hdrs = {} as Record<PresetId, THREE.DataTexture>;
-  for (const id of Object.keys(PRESETS) as PresetId[]) {
+  const hdrs: Partial<Record<PresetId, THREE.DataTexture>> = {};
+  for (const id of hdrIds) {
     hdrs[id] = results[idx++] as THREE.DataTexture;
   }
 
